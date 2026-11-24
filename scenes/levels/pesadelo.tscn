@@ -37,7 +37,7 @@ transform = Transform3D(0.76, 0, 0, 0, 0.76, 0, 0, 0, 0.76, 0, 0, 0)
 shape = SubResource("WorldBoundaryShape3D_chao")
 
 [node name="CharacterBody3D" type="CharacterBody3D" parent="." unique_id=1692737834 node_paths=PackedStringArray("reticula") groups=["player"]]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 15, 1.2991959, 0)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 15, 2.3571181, 0)
 script = ExtResource("2_player")
 reticula = NodePath("../Hud/ColorRect")
 

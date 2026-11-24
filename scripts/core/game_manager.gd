@@ -89,6 +89,7 @@ var caminho_save_endless: String = RegistroEndless.CAMINHO_PADRAO
 @export var environment_noite: WorldEnvironment
 @export var radio: Node3D
 @export var porta_principal: Node3D
+@export var porta_quarto: Node3D
 @export var ponto_acordar_cama: Node3D
 
 
@@ -388,6 +389,7 @@ func iniciar_novo_dia() -> void:
 	if gerenciador_medicamentos != null and gerenciador_medicamentos.obter_modificador("resolver_dia_imediato", 0.0) > 0.0:
 		tarefas_concluidas = tarefas_totais
 
+	_resetar_portas_fechadas()
 	atualizar_hud()
 	protecao_captura_alterada.emit(cargas_segunda_chance_restantes > 0)
 	tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
@@ -446,13 +448,17 @@ func concluir_tarefa(id_tarefa: String = "") -> void:
 func atualizar_hud() -> void:
 	var msg: String
 	if evento_madrugada_ativo:
-		if _existem_portas_abertas():
+		var estado_madrugada := _obter_estado_portas_dormir()
+		if estado_madrugada["entrada_aberta"]:
 			msg = "Verifique o rádio na sala e feche a porta."
+		elif estado_madrugada["quarto_aberta"]:
+			msg = _mensagem_portas_abertas(estado_madrugada)
 		else:
 			msg = "Porta trancada. Volte para a cama e durma."
 	elif tarefas_concluidas >= tarefas_totais:
-		if _existem_portas_abertas():
-			msg = "Feche todas as portas da casa antes de dormir."
+		var estado_portas := _obter_estado_portas_dormir()
+		if estado_portas["entrada_aberta"] or estado_portas["quarto_aberta"]:
+			msg = _mensagem_portas_abertas(estado_portas)
 		else:
 			msg = "A noite caiu. Volte para dentro de casa e vá dormir."
 	elif not _radio_ouvido_hoje and tarefas_concluidas == 0:
@@ -510,34 +516,108 @@ func ao_fechar_porta_madrugada() -> void:
 	if not _existem_portas_abertas():
 		if DisplayServer.get_name() != "headless":
 			mostrar_pensamento("Porta trancada. Preciso voltar a dormir.", 3.5)
-		atualizar_hud()
+	atualizar_hud()
+
+
+func _coletar_portas_casa() -> Array[Node]:
+	var portas: Array[Node] = []
+	var tree := get_tree()
+	if tree == null:
+		return portas
+	for porta in tree.get_nodes_in_group("portas"):
+		if porta != null and is_instance_valid(porta) and not (porta in portas):
+			portas.append(porta)
+	if tree.current_scene != null:
+		for porta in tree.current_scene.find_children("*", "PortaEntrada", true, false):
+			if porta != null and is_instance_valid(porta) and not (porta in portas):
+				portas.append(porta)
+	for extra in [porta_principal, porta_quarto]:
+		if extra != null and is_instance_valid(extra) and not (extra in portas):
+			portas.append(extra)
+	return portas
+
+
+func _resetar_portas_fechadas() -> void:
+	for porta in _coletar_portas_casa():
+		if porta.has_method("definir_aberta_instantaneo"):
+			porta.definir_aberta_instantaneo(false)
+		elif "esta_aberta" in porta:
+			porta.esta_aberta = false
 
 
 func _obter_porta_principal() -> Node3D:
 	if porta_principal != null and is_instance_valid(porta_principal):
 		return porta_principal
-	var tree := get_tree()
-	if tree == null:
-		return null
-	for porta in tree.get_nodes_in_group("portas"):
-		if porta is Node3D and ("entrada" in porta.name.to_lower() or (porta.get_parent() != null and porta.get_parent().name.to_lower() == "portaentrada")):
+	var portas := _coletar_portas_casa()
+	for porta in portas:
+		if porta is Node3D and _eh_porta_entrada(porta):
 			return porta as Node3D
-	var lista := tree.get_nodes_in_group("portas")
-	return lista[0] as Node3D if not lista.is_empty() else null
+	return portas[0] as Node3D if not portas.is_empty() and portas[0] is Node3D else null
+
+
+func _contexto_nome_porta(porta: Node) -> String:
+	var nome_ctx := porta.name.to_lower()
+	if porta.get_parent() != null:
+		nome_ctx += " " + porta.get_parent().name.to_lower()
+	return nome_ctx
+
+
+func _eh_porta_entrada(porta: Node) -> bool:
+	if porta_principal != null and is_instance_valid(porta_principal) and porta == porta_principal:
+		return true
+	var nome_ctx := _contexto_nome_porta(porta)
+	return "entrada" in nome_ctx and not ("001" in nome_ctx) and not ("banheiro" in nome_ctx)
+
+
+func _eh_porta_quarto(porta: Node) -> bool:
+	if porta_quarto != null and is_instance_valid(porta_quarto) and porta == porta_quarto:
+		return true
+	return "quarto" in _contexto_nome_porta(porta)
+
+
+func _obter_estado_portas_dormir() -> Dictionary:
+	var estado := {
+		"entrada_aberta": false,
+		"quarto_aberta": false
+	}
+	for porta in _coletar_portas_casa():
+		if not ("esta_aberta" in porta) or not bool(porta.esta_aberta):
+			continue
+		if _eh_porta_entrada(porta):
+			estado["entrada_aberta"] = true
+		if _eh_porta_quarto(porta):
+			estado["quarto_aberta"] = true
+
+	return estado
+
+
+func _mensagem_portas_abertas(estado: Dictionary) -> String:
+	var entrada_aberta := bool(estado.get("entrada_aberta", false))
+	var quarto_aberta := bool(estado.get("quarto_aberta", false))
+	if entrada_aberta and quarto_aberta:
+		return "Feche a porta da entrada e a do quarto antes de dormir."
+	if entrada_aberta:
+		return "Feche a porta da entrada antes de dormir."
+	if quarto_aberta:
+		return "Feche a porta do quarto antes de dormir."
+	return ""
+
+
+func _pensamento_portas_abertas(estado: Dictionary) -> String:
+	var entrada_aberta := bool(estado.get("entrada_aberta", false))
+	var quarto_aberta := bool(estado.get("quarto_aberta", false))
+	if entrada_aberta and quarto_aberta:
+		return "Deixei a porta da entrada e a do quarto abertas... Preciso fechar as duas antes de dormir."
+	if entrada_aberta:
+		return "Deixei a porta da entrada aberta... Preciso fechá-la antes de dormir."
+	if quarto_aberta:
+		return "Deixei a porta do quarto aberta... Preciso fechá-la antes de dormir."
+	return ""
 
 
 func _existem_portas_abertas() -> bool:
-	var tree := get_tree()
-	if tree == null:
-		return false
-	for porta in tree.get_nodes_in_group("portas"):
-		if porta != null and is_instance_valid(porta) and ("esta_aberta" in porta) and bool(porta.esta_aberta):
-			return true
-	if tree.current_scene != null:
-		for porta in tree.current_scene.find_children("*", "PortaEntrada", true, false):
-			if porta != null and is_instance_valid(porta) and ("esta_aberta" in porta) and bool(porta.esta_aberta):
-				return true
-	return false
+	var estado := _obter_estado_portas_dormir()
+	return bool(estado["entrada_aberta"]) or bool(estado["quarto_aberta"])
 
 
 func iniciar_evento_terror() -> void:
@@ -580,13 +660,14 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 	if jogo_encerrado or em_pesadelo:
 		return
 	if evento_madrugada_ativo or tarefas_concluidas >= tarefas_totais:
-		if _existem_portas_abertas():
-			var aviso_portas := "Feche todas as portas da casa antes de dormir!"
+		var estado_portas := _obter_estado_portas_dormir()
+		if estado_portas["entrada_aberta"] or estado_portas["quarto_aberta"]:
+			var aviso_portas := _mensagem_portas_abertas(estado_portas)
 			if label_tarefas:
 				label_tarefas.text = aviso_portas
 			status_temporario.emit(aviso_portas)
 			if DisplayServer.get_name() != "headless":
-				mostrar_pensamento("Deixei alguma porta aberta... Preciso fechar todas antes de dormir.", 3.2)
+				mostrar_pensamento(_pensamento_portas_abertas(estado_portas), 3.2)
 			await get_tree().create_timer(3.0).timeout
 			atualizar_hud()
 			return

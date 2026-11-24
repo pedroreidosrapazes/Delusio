@@ -45,6 +45,7 @@ func _executar() -> void:
 		_teste_2_iluminacao_interna_e_queda_energia(gerente, casa)
 		_teste_3_excecao_lanterna_dentro_casa(gerente, casa, player, planta1)
 		_teste_4_layout_mapa_e_pontos_ronda(mundo, casa, rondante)
+		_teste_5_sistema_portas_casa(gerente, casa)
 
 	mundo.queue_free()
 	await process_frame
@@ -189,3 +190,66 @@ func _teste_4_layout_mapa_e_pontos_ronda(mundo: Node3D, casa: CasaControlador, r
 	_verificar(rondante.pontos_wall_peek.size() >= 2, "RondanteFazenda deve descobrir >= 2 PontoRonda de WALL_PEEK (atual: %d)." % rondante.pontos_wall_peek.size())
 	_verificar(rondante.pontos_entrada_saida.size() >= 2, "RondanteFazenda deve descobrir >= 2 PontoRonda de ENTRADA_SAIDA (atual: %d)." % rondante.pontos_entrada_saida.size())
 	print("OK: LayoutMapaFase1, ZonaBreuNoturno ao Sul e PontoRonda validados.")
+
+
+func _teste_5_sistema_portas_casa(gerente: GameManager, casa: CasaControlador) -> void:
+	print("\n--- [5] Teste do Sistema Independente de Portas da Casa ---")
+	var nomes_portas := ["portaEntrada", "portaEntrada_001", "portaQuarto"]
+	var portas: Dictionary = {}
+
+	for nome_p in nomes_portas:
+		var no_p := casa.find_child(nome_p, true, false) as Node3D
+		_verificar(no_p != null, "Nó da porta '%s' deve existir na Casa _final-col." % nome_p)
+		if no_p == null:
+			return
+		var comp: PortaEntrada = null
+		for f in no_p.get_children():
+			if f is PortaEntrada:
+				comp = f as PortaEntrada
+				break
+		_verificar(comp != null, "Porta '%s' deve possuir script PortaEntrada sincronizado." % nome_p)
+		if comp == null:
+			return
+		_verificar(comp.is_in_group("portas"), "Porta '%s' deve estar no grupo 'portas'." % nome_p)
+		_verificar(comp.animation_player != null and comp.animation_player.get_parent() == no_p,
+			"Porta '%s' deve usar AnimationPlayer_Porta dedicado." % nome_p)
+
+		# Garante que todas as tracks do AnimationPlayer_Porta apontam apenas para esta porta
+		var raiz_anim := comp.animation_player.get_node_or_null(comp.animation_player.root_node)
+		for anim_nome in comp.animation_player.get_animation_list():
+			var anim_res := comp.animation_player.get_animation(anim_nome)
+			for i in range(anim_res.get_track_count()):
+				var alvo := raiz_anim.get_node_or_null(NodePath(anim_res.track_get_path(i).get_concatenated_names()))
+				_verificar(alvo == no_p or no_p.is_ancestor_of(alvo),
+					"Animação '%s' de '%s' não deve afetar outras portas." % [anim_nome, nome_p])
+
+		portas[nome_p] = {"no": no_p, "comp": comp}
+
+	# Abrir porta de entrada e depois abrir banheiro não pode resetar a rotação da entrada
+	var entrada_no := portas["portaEntrada"]["no"] as Node3D
+	var entrada_comp := portas["portaEntrada"]["comp"] as PortaEntrada
+	var banheiro_comp := portas["portaEntrada_001"]["comp"] as PortaEntrada
+	var quarto_comp := portas["portaQuarto"]["comp"] as PortaEntrada
+
+	entrada_comp.definir_aberta_instantaneo(true)
+	var rot_entrada_aberta := entrada_no.rotation
+	banheiro_comp.definir_aberta_instantaneo(true)
+	_verificar(entrada_no.rotation.is_equal_approx(rot_entrada_aberta),
+		"Abrir a porta do banheiro não pode alterar a rotação da porta de entrada.")
+	_verificar(entrada_comp.esta_aberta and entrada_comp.prompt_interacao == "Fechar Porta",
+		"Porta de entrada deve permanecer aberta após interação com outra porta.")
+
+	# Iniciar novo dia fecha todas as portas
+	gerente.iniciar_novo_dia()
+	for nome_p in nomes_portas:
+		var c := portas[nome_p]["comp"] as PortaEntrada
+		_verificar(not c.esta_aberta and c.prompt_interacao == "Abrir Porta",
+			"Porta '%s' deve reiniciar fechada no novo dia." % nome_p)
+
+	# Checagem de portas abertas para dormir ignora banheiro e diferencia entrada/quarto
+	banheiro_comp.definir_aberta_instantaneo(true)
+	_verificar(not gerente._existem_portas_abertas(), "Porta do banheiro aberta não deve bloquear dormir.")
+	quarto_comp.definir_aberta_instantaneo(true)
+	_verificar(gerente._existem_portas_abertas(), "Porta do quarto aberta deve ser detectada antes de dormir.")
+	gerente.iniciar_novo_dia()
+	print("OK: Sistema independente de portas da casa validado.")

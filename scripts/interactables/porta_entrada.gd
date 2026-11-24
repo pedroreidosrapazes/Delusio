@@ -14,15 +14,27 @@ extends Interactable
 
 var esta_aberta: bool = false
 var animando: bool = false
+var _token_animacao: int = 0
+var _excecao_colisao_jogador: PhysicsBody3D = null
 
 func _init() -> void:
 	exigir_lanterna_a_noite = false
 
 func _ready() -> void:
+	inicializar_porta()
+
+func _exit_tree() -> void:
+	_limpar_excecao_colisao_jogador()
+
+func inicializar_porta() -> void:
 	add_to_group("portas")
-	prompt_interacao = "Abrir Porta"
+	exigir_lanterna_a_noite = false
+	prompt_interacao = "Fechar Porta" if esta_aberta else "Abrir Porta"
 	_resolver_animation_player()
 	_deduzir_animacoes_automaticas()
+
+func pode_interagir() -> bool:
+	return super.pode_interagir() and not animando
 
 func _resolver_animation_player() -> void:
 	if animation_player != null:
@@ -36,6 +48,9 @@ func _resolver_animation_player() -> void:
 	# 2. Procura no nó pai (ex: portaEntrada)
 	var pai := get_parent()
 	if pai != null:
+		animation_player = pai.get_node_or_null("AnimationPlayer_Porta") as AnimationPlayer
+		if animation_player != null:
+			return
 		animation_player = pai.get_node_or_null("AnimationPlayer") as AnimationPlayer
 		if animation_player != null:
 			return
@@ -99,7 +114,12 @@ func _executar_interacao(_jogador: Node3D = null) -> void:
 	if esta_aberta:
 		fechar_porta()
 	else:
-		abrir_porta()
+		abrir_porta(_jogador)
+
+func _limpar_excecao_colisao_jogador() -> void:
+	if _excecao_colisao_jogador != null and is_instance_valid(_excecao_colisao_jogador):
+		remove_collision_exception_with(_excecao_colisao_jogador)
+	_excecao_colisao_jogador = null
 
 func _obter_animacao_abrir() -> String:
 	if animation_player == null:
@@ -129,6 +149,8 @@ func _obter_animacao_fechar() -> String:
 	return ""
 
 func definir_aberta_instantaneo(aberta: bool) -> void:
+	_token_animacao += 1
+	_limpar_excecao_colisao_jogador()
 	if animation_player == null:
 		_resolver_animation_player()
 	esta_aberta = aberta
@@ -138,7 +160,7 @@ func definir_aberta_instantaneo(aberta: bool) -> void:
 		return
 	var anim := _obter_animacao_abrir() if aberta else _obter_animacao_fechar()
 	if not anim.is_empty():
-		animation_player.play(anim)
+		animation_player.play(anim, -1.0, 1.0, false)
 		var comp := animation_player.current_animation_length
 		if comp > 0.0:
 			animation_player.seek(comp, true)
@@ -146,12 +168,12 @@ func definir_aberta_instantaneo(aberta: bool) -> void:
 	elif not aberta:
 		var anim_abrir := _obter_animacao_abrir()
 		if not anim_abrir.is_empty():
-			animation_player.play(anim_abrir)
+			animation_player.play(anim_abrir, -1.0, 1.0, false)
 			animation_player.seek(0.0, true)
 			animation_player.stop(true)
 
 
-func abrir_porta() -> void:
+func abrir_porta(jogador: Node3D = null) -> void:
 	if animation_player == null:
 		_resolver_animation_player()
 	if animation_player == null:
@@ -160,14 +182,24 @@ func abrir_porta() -> void:
 
 	var anim := _obter_animacao_abrir()
 	if anim != "":
+		_token_animacao += 1
+		var token := _token_animacao
+		_limpar_excecao_colisao_jogador()
+		if jogador is PhysicsBody3D:
+			_excecao_colisao_jogador = jogador as PhysicsBody3D
+			add_collision_exception_with(_excecao_colisao_jogador)
 		esta_aberta = true
 		animando = true
 		prompt_interacao = "Fechar Porta"
-		BancoAudioDelusio.tocar_3d(self, &"porta_abrir", global_position, -3.0, 18.0)
-		animation_player.play(anim)
+		if is_inside_tree():
+			BancoAudioDelusio.tocar_3d(self, &"porta_abrir", global_position, -3.0, 18.0)
+		animation_player.play(anim, -1.0, 1.0, false)
 		if GameManager.instance != null:
 			GameManager.instance.atualizar_hud()
 		await animation_player.animation_finished
+		if token != _token_animacao:
+			return
+		_limpar_excecao_colisao_jogador()
 		animando = false
 	else:
 		push_warning("PortaEntrada: Nenhuma animação de abertura encontrada para '%s'." % animacao_abrir)
@@ -181,31 +213,32 @@ func fechar_porta() -> void:
 
 	var anim_fechar := _obter_animacao_fechar()
 	var anim_abrir := _obter_animacao_abrir()
+	var usar_reverso := anim_fechar.is_empty() and not anim_abrir.is_empty()
+	var anim_tocar := anim_fechar if not anim_fechar.is_empty() else anim_abrir
 
-	if anim_fechar != "":
-		animando = true
-		prompt_interacao = "Abrir Porta"
-		BancoAudioDelusio.tocar_3d(self, &"porta_fechar", global_position, -3.0, 18.0)
-		animation_player.play(anim_fechar)
-		await animation_player.animation_finished
-		esta_aberta = false
-		animando = false
-		if GameManager.instance != null:
-			if GameManager.instance.has_method("ao_fechar_porta_madrugada"):
-				GameManager.instance.ao_fechar_porta_madrugada()
-			GameManager.instance.atualizar_hud()
-	elif anim_abrir != "":
-		# Se não houver animação dedicada de fechar, toca a de abrir em reverso
-		animando = true
-		prompt_interacao = "Abrir Porta"
-		BancoAudioDelusio.tocar_3d(self, &"porta_fechar", global_position, -3.0, 18.0)
-		animation_player.play_backwards(anim_abrir)
-		await animation_player.animation_finished
-		esta_aberta = false
-		animando = false
-		if GameManager.instance != null:
-			if GameManager.instance.has_method("ao_fechar_porta_madrugada"):
-				GameManager.instance.ao_fechar_porta_madrugada()
-			GameManager.instance.atualizar_hud()
-	else:
+	if anim_tocar.is_empty():
 		push_warning("PortaEntrada: Nenhuma animação para fechar a porta.")
+		return
+
+	_token_animacao += 1
+	var token := _token_animacao
+	_limpar_excecao_colisao_jogador()
+	animando = true
+	prompt_interacao = "Abrir Porta"
+	if is_inside_tree():
+		BancoAudioDelusio.tocar_3d(self, &"porta_fechar", global_position, -3.0, 18.0)
+	if usar_reverso:
+		animation_player.play_backwards(anim_tocar)
+	else:
+		animation_player.play(anim_tocar, -1.0, 1.0, false)
+	await animation_player.animation_finished
+	if token != _token_animacao:
+		return
+	animando = false
+	if not is_inside_tree():
+		return
+	esta_aberta = false
+	if GameManager.instance != null:
+		if GameManager.instance.has_method("ao_fechar_porta_madrugada"):
+			GameManager.instance.ao_fechar_porta_madrugada()
+		GameManager.instance.atualizar_hud()

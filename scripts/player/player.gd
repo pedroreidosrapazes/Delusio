@@ -83,6 +83,7 @@ var posicao_original_camera: Vector3
 var _desafio_sequencia: SequenciaDirecionalDesafio = SequenciaDirecionalDesafio.new()
 var _interacao_ativa_alvo: Interactable = null
 var _interagivel_focado: Interactable = null
+var _prompt_interagivel_focado: String = ""
 var esconderijo_atual: Node = null
 var janela_vigilia_atual: Node = null
 var _camera_transform_antes_janela: Transform3D = Transform3D.IDENTITY
@@ -925,8 +926,10 @@ func _atualizar_reticula() -> void:
 		elif col and col.get_parent() and col.get_parent().has_method("interagir"):
 			interagivel = true
 
-	if _interagivel_focado != novo_focado:
+	var novo_prompt := novo_focado.prompt_interacao if novo_focado != null else ""
+	if _interagivel_focado != novo_focado or _prompt_interagivel_focado != novo_prompt:
 		_interagivel_focado = novo_focado
+		_prompt_interagivel_focado = novo_prompt
 		interagivel_focado_alterado.emit(_interagivel_focado)
 
 	if interagivel:

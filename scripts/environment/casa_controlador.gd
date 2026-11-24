@@ -228,6 +228,8 @@ func _sincronizar_portas() -> void:
 		push_warning("CasaControlador: AnimationPlayer não encontrado no elemento Casa.")
 		return
 
+	animation_player.stop(true)
+
 	# Mapa com as portas e suas respectivas animações no AnimationPlayer
 	var configs_portas: Dictionary = {
 		"portaEntrada": {
@@ -250,12 +252,7 @@ func _sincronizar_portas() -> void:
 			continue
 
 		# Localiza o StaticBody3D de colisão (onde o raycast do jogador colide)
-		var corpo_colisao: StaticBody3D = null
-		for filho in no_porta.get_children():
-			if filho is StaticBody3D:
-				corpo_colisao = filho
-				break
-
+		var corpo_colisao := _encontrar_corpo_porta(no_porta)
 		if corpo_colisao == null:
 			continue
 
@@ -267,12 +264,88 @@ func _sincronizar_portas() -> void:
 			corpo_colisao.set_script(script_porta)
 		corpo_colisao.add_to_group("portas")
 
+		var anim_player_porta := _criar_animation_player_porta(no_porta, config)
+
 		# Configura as propriedades de animação
-		corpo_colisao.set("animation_player", animation_player)
+		corpo_colisao.set("animation_player", anim_player_porta)
 		corpo_colisao.set("animacao_abrir", config["abrir"])
 		corpo_colisao.set("animacao_fechar", config["fechar"])
-		corpo_colisao.set("prompt_interacao", "Abrir Porta")
-		corpo_colisao.set("exigir_lanterna_a_noite", false)
+		if corpo_colisao.has_method("inicializar_porta"):
+			corpo_colisao.inicializar_porta()
+		if corpo_colisao.has_method("definir_aberta_instantaneo"):
+			corpo_colisao.definir_aberta_instantaneo(false)
+
+
+func _encontrar_corpo_porta(no_porta: Node3D) -> StaticBody3D:
+	for filho in no_porta.get_children():
+		if filho is StaticBody3D:
+			return filho as StaticBody3D
+	for descendente in no_porta.find_children("*", "StaticBody3D", true, false):
+		if descendente is StaticBody3D:
+			return descendente as StaticBody3D
+	return null
+
+
+func _criar_animation_player_porta(no_porta: Node3D, config: Dictionary) -> AnimationPlayer:
+	if animation_player == null:
+		return null
+
+	var existente := no_porta.get_node_or_null("AnimationPlayer_Porta") as AnimationPlayer
+	if existente != null:
+		return existente
+
+	var raiz_animacao := animation_player.get_node_or_null(animation_player.root_node)
+	if raiz_animacao == null:
+		return animation_player
+
+	var anim_porta := AnimationPlayer.new()
+	anim_porta.name = "AnimationPlayer_Porta"
+	no_porta.add_child(anim_porta)
+	anim_porta.root_node = anim_porta.get_path_to(raiz_animacao)
+
+	var biblioteca := AnimationLibrary.new()
+	var adicionadas := 0
+	for chave in ["abrir", "fechar"]:
+		var nome_alvo: String = str(config.get(chave, ""))
+		if nome_alvo.is_empty():
+			continue
+		var nome_real := _resolver_nome_animacao(animation_player, nome_alvo)
+		if nome_real.is_empty():
+			continue
+		var anim_res := animation_player.get_animation(nome_real)
+		if anim_res != null and not biblioteca.has_animation(nome_real):
+			var anim_copia := anim_res.duplicate() as Animation
+			_filtrar_tracks_porta(anim_copia, raiz_animacao, no_porta)
+			if anim_copia.get_track_count() > 0:
+				biblioteca.add_animation(nome_real, anim_copia)
+				adicionadas += 1
+
+	if adicionadas == 0:
+		anim_porta.queue_free()
+		return animation_player
+
+	anim_porta.add_animation_library(&"", biblioteca)
+	return anim_porta
+
+
+func _filtrar_tracks_porta(anim: Animation, raiz_animacao: Node, no_porta: Node3D) -> void:
+	for idx in range(anim.get_track_count() - 1, -1, -1):
+		var caminho_track: NodePath = anim.track_get_path(idx)
+		var caminho_no := NodePath(caminho_track.get_concatenated_names())
+		var alvo_no: Node = raiz_animacao.get_node_or_null(caminho_no) if not caminho_no.is_empty() else null
+		var pertence_a_porta := alvo_no != null and (alvo_no == no_porta or no_porta.is_ancestor_of(alvo_no))
+		if not pertence_a_porta:
+			anim.remove_track(idx)
+	anim.loop_mode = Animation.LOOP_NONE
+
+
+func _resolver_nome_animacao(player_anim: AnimationPlayer, nome_procurado: String) -> String:
+	if player_anim.has_animation(nome_procurado):
+		return nome_procurado
+	for anim in player_anim.get_animation_list():
+		if anim.to_lower() == nome_procurado.to_lower():
+			return anim
+	return ""
 
 
 func _sincronizar_radio() -> void:
