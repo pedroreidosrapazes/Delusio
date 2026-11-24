@@ -42,6 +42,14 @@ var _luz_lanterna_acesa: bool = true
 @export var forca_pulo: float = 4.0
 @export var gravidade: float = 9.8
 @export var reticula: ColorRect
+@export var label_aviso: Label
+
+var tem_foice: bool = false
+var tem_machado: bool = false
+var _foice_mao: Node3D = null
+var _tween_foice: Tween = null
+var _tween_aviso: Tween = null
+var _rot_foice_base: Vector3 = Vector3(-0.18, 0.25, 0.15)
 
 @export_category("Câmera")
 @export var sensibilidade_mouse: float = 0.002
@@ -179,7 +187,7 @@ func _deve_manter_cursor_livre() -> bool:
 	if tree.paused:
 		return true
 	for node in tree.get_nodes_in_group("modal_cursor_ui"):
-		if node is CanvasItem and (node as CanvasItem).visible:
+		if node is CanvasItem and (node as CanvasItem).is_visible_in_tree():
 			return true
 	return false
 
@@ -225,7 +233,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+			if not _tentar_rachar_lenha_mirando():
+				_tentar_rocar_plantacao()
+		else:
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 	# Se estiver espiando pela janela, sair com [E], [Esc] ou Botão Direito
 	if esta_olhando_janela():
@@ -443,6 +455,8 @@ func selecionar_slot(indice: int) -> void:
 	_indice_slot_selecionado = indice
 	_lanterna_equipada = _slots_hotbar[indice]["id"] == &"lanterna"
 	_atualizar_aparencia_lanterna()
+	_atualizar_aparencia_foice()
+	_atualizar_aparencia_machado()
 	if trocou and is_inside_tree():
 		BancoAudioDelusio.tocar_2d(self, &"hotbar_troca", -10.0, 0.04)
 	lanterna_estado_alterado.emit(esta_com_lanterna_acesa())
@@ -621,6 +635,242 @@ func tentar_interagir() -> void:
 			pai.interagir()
 			return
 
+	_tentar_rocar_plantacao()
+
+
+func equipar_foice() -> void:
+	tem_foice = true
+	if not possui_item(&"foice", 1):
+		adicionar_item(&"foice", 1)
+	_garantir_foice_mao()
+	for idx in range(HOTBAR_SLOTS):
+		if _slots_hotbar[idx]["id"] == &"foice":
+			selecionar_slot(idx)
+			break
+	_atualizar_aparencia_foice()
+
+
+func desequipar_foice() -> void:
+	tem_foice = false
+	if possui_item(&"foice", 1):
+		consumir_item(&"foice", 1)
+	_atualizar_aparencia_foice()
+
+
+func esta_com_foice_selecionada() -> bool:
+	return tem_foice and _slots_hotbar[_indice_slot_selecionado]["id"] == &"foice"
+
+
+func _atualizar_aparencia_foice() -> void:
+	if _foice_mao != null and is_instance_valid(_foice_mao):
+		_foice_mao.visible = esta_com_foice_selecionada()
+
+
+func _garantir_foice_mao() -> void:
+	if camera == null:
+		return
+	if _foice_mao != null and is_instance_valid(_foice_mao):
+		return
+	_foice_mao = camera.get_node_or_null("FoiceMao") as Node3D
+	if _foice_mao != null:
+		_rot_foice_base = _foice_mao.rotation
+		var mat_madeira := load("res://materials/props/mat_foice_madeira.tres") as Material
+		var mat_ferro := load("res://materials/props/mat_foice_ferro.tres") as Material
+		for child in _foice_mao.find_children("*", "MeshInstance3D", true, false):
+			var mi := child as MeshInstance3D
+			if mi != null and mi.mesh != null:
+				if mat_madeira != null and mi.mesh.get_surface_count() > 0:
+					mi.set_surface_override_material(0, mat_madeira)
+				if mat_ferro != null and mi.mesh.get_surface_count() > 1:
+					mi.set_surface_override_material(1, mat_ferro)
+	else:
+		_foice_mao = Node3D.new()
+		_foice_mao.name = "FoiceMao"
+		_foice_mao.position = Vector3(-0.32, -0.26, -0.48)
+		_foice_mao.rotation = _rot_foice_base
+
+		# Cabo provisório da foice
+		var cabo := MeshInstance3D.new()
+		var cabo_mesh := BoxMesh.new()
+		cabo_mesh.size = Vector3(0.035, 0.55, 0.035)
+		var mat_cabo := StandardMaterial3D.new()
+		mat_cabo.albedo_color = Color(0.28, 0.18, 0.1)
+		mat_cabo.roughness = 1.0
+		cabo_mesh.material = mat_cabo
+		cabo.mesh = cabo_mesh
+		cabo.position = Vector3(0.0, 0.18, 0.0)
+		_foice_mao.add_child(cabo)
+
+		# Lâmina provisória da foice
+		var lamina := MeshInstance3D.new()
+		var lamina_mesh := BoxMesh.new()
+		lamina_mesh.size = Vector3(0.24, 0.04, 0.015)
+		var mat_lamina := StandardMaterial3D.new()
+		mat_lamina.albedo_color = Color(0.55, 0.58, 0.62)
+		mat_lamina.roughness = 0.65
+		lamina_mesh.material = mat_lamina
+		lamina.mesh = lamina_mesh
+		lamina.position = Vector3(0.11, 0.44, -0.02)
+		lamina.rotation = Vector3(0.0, 0.0, -0.22)
+		_foice_mao.add_child(lamina)
+
+		camera.add_child(_foice_mao)
+	_foice_mao.visible = tem_foice
+
+
+func _animar_golpe_foice() -> void:
+	_garantir_foice_mao()
+	if _foice_mao == null:
+		return
+	if _tween_foice != null and _tween_foice.is_valid():
+		_tween_foice.kill()
+	_foice_mao.rotation = _rot_foice_base
+	_tween_foice = create_tween()
+	_tween_foice.tween_property(_foice_mao, "rotation", _rot_foice_base + Vector3(0.0, 0.25, -0.65), 0.1)
+	_tween_foice.tween_property(_foice_mao, "rotation", _rot_foice_base, 0.16)
+
+
+func mostrar_aviso(texto: String) -> void:
+	var lbl := _obter_ou_criar_label_aviso()
+	if lbl == null:
+		return
+	lbl.text = texto
+	lbl.visible = true
+	lbl.modulate.a = 1.0
+	if _tween_aviso != null and _tween_aviso.is_valid():
+		_tween_aviso.kill()
+	_tween_aviso = create_tween()
+	_tween_aviso.tween_interval(2.0)
+	_tween_aviso.tween_property(lbl, "modulate:a", 0.0, 0.5)
+	_tween_aviso.tween_callback(func(): lbl.visible = false)
+
+
+func _obter_ou_criar_label_aviso() -> Label:
+	if label_aviso != null and is_instance_valid(label_aviso):
+		return label_aviso
+	if get_tree() == null or get_tree().current_scene == null:
+		return null
+	var hud := get_tree().current_scene.get_node_or_null("Hud")
+	var pai: Node = hud if hud != null else get_tree().current_scene
+	label_aviso = Label.new()
+	label_aviso.name = "LabelAvisoJogador"
+	label_aviso.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_aviso.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	label_aviso.offset_left = -280.0
+	label_aviso.offset_right = 280.0
+	label_aviso.offset_top = -130.0
+	label_aviso.offset_bottom = -90.0
+	label_aviso.add_theme_font_size_override("font_size", 20)
+	label_aviso.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72, 1.0))
+	label_aviso.visible = false
+	pai.add_child(label_aviso)
+	return label_aviso
+
+
+func equipar_machado() -> void:
+	tem_machado = true
+	if not possui_item(&"machado", 1):
+		adicionar_item(&"machado", 1)
+	_garantir_machado_visual()
+	for idx in range(HOTBAR_SLOTS):
+		if _slots_hotbar[idx]["id"] == &"machado":
+			selecionar_slot(idx)
+			break
+	_atualizar_aparencia_machado()
+
+
+func desequipar_machado() -> void:
+	tem_machado = false
+	if possui_item(&"machado", 1):
+		consumir_item(&"machado", 1)
+	_atualizar_aparencia_machado()
+
+
+func esta_com_machado_selecionado() -> bool:
+	return tem_machado and _slots_hotbar[_indice_slot_selecionado]["id"] == &"machado"
+
+
+func _atualizar_aparencia_machado() -> void:
+	if camera == null:
+		return
+	var machado := camera.get_node_or_null("MachadoPlayer") as Node3D
+	if machado != null:
+		machado.visible = esta_com_machado_selecionado()
+
+
+func animar_golpe_machado() -> void:
+	var machado := _garantir_machado_visual()
+	if machado != null and machado.has_method("animar_golpe"):
+		machado.animar_golpe()
+
+
+func _garantir_machado_visual() -> Node3D:
+	if camera == null:
+		return null
+	var machado := camera.get_node_or_null("MachadoPlayer") as Node3D
+	if machado == null:
+		var script_machado := load("res://scripts/player/machado_visual.gd")
+		machado = MachadoVisual.new() if script_machado != null else Node3D.new()
+		machado.name = "MachadoPlayer"
+		machado.position = Vector3(0.32, -0.24, -0.46)
+		machado.rotation = Vector3(-0.15, 0.2, 0.08)
+		machado.visible = false
+		camera.add_child(machado)
+	return machado
+
+
+func _tentar_rachar_lenha_mirando() -> bool:
+	if raycast == null:
+		return false
+	raycast.force_raycast_update()
+	if not raycast.is_colliding():
+		return false
+	var col := raycast.get_collider()
+	if col is CepoLenha and col.pode_interagir():
+		col.interagir(self)
+		return true
+	var pai: Node = col.get_parent() if col is Node else null
+	if pai is CepoLenha and pai.pode_interagir():
+		pai.interagir(self)
+		return true
+	return false
+
+
+func _tentar_rocar_plantacao() -> bool:
+	if camera == null or get_tree() == null:
+		return false
+	var plantacoes := get_tree().get_nodes_in_group("plantacoes_cortaveis")
+	if plantacoes.is_empty():
+		return false
+	var ponto_corte := camera.global_position + (-camera.global_transform.basis.z * 1.5)
+
+	var perto_de_plantacao := false
+	for plantacao in plantacoes:
+		if plantacao != null and plantacao.has_method("tem_tufo_no_alcance"):
+			if plantacao.tem_tufo_no_alcance(ponto_corte, 2.2):
+				perto_de_plantacao = true
+				break
+
+	if not perto_de_plantacao:
+		return false
+
+	if not tem_foice:
+		if GameManager.instance != null and GameManager.instance.has_method("mostrar_pensamento"):
+			GameManager.instance.mostrar_pensamento("O mato está alto demais. Preciso pegar a foice dentro do paiol.", 3.2)
+		else:
+			mostrar_aviso("Preciso pegar a foice dentro do paiol primeiro.")
+		return false
+	if not esta_com_foice_selecionada():
+		mostrar_aviso("Selecione a foice na hotbar para cortar.")
+		return false
+
+	_animar_golpe_foice()
+	var cortados_total := 0
+	for plantacao in plantacoes:
+		if plantacao != null and plantacao.has_method("cortar_na_area"):
+			cortados_total += int(plantacao.cortar_na_area(ponto_corte, 1.8))
+	return cortados_total > 0
+
 
 func _definir_olhar_para_tras(ativo: bool) -> void:
 	if olhando_para_tras == ativo:
@@ -644,7 +894,7 @@ func _process(delta: float) -> void:
 		else:
 			_desafio_sequencia.processar_delta(delta)
 
-	if InputMap.has_action(ACAO_OLHAR_TRAS) and not esta_olhando_janela():
+	if not _deve_manter_cursor_livre() and InputMap.has_action(ACAO_OLHAR_TRAS) and not esta_olhando_janela():
 		var pressionado := Input.is_action_pressed(ACAO_OLHAR_TRAS)
 		if olhando_para_tras != pressionado:
 			_definir_olhar_para_tras(pressionado)

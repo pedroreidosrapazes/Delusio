@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/props/lenha/tora_metade_dir.glb" id="1_dir"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_meia"]
+size = Vector3(0.11, 0.35, 0.2)
+
+[node name="MeiaToraDir" type="RigidBody3D"]
+mass = 1.5
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_meia")
+
+[node name="Modelo" parent="." instance=ExtResource("1_dir")]

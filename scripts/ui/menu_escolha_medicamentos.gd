@@ -653,11 +653,13 @@ func _process(delta: float) -> void:
 
 
 func escolher(opcao: int) -> Dictionary:
+	var vidros_snapshot := vidros_atuais.duplicate(true)
+	BancoAudioDelusio.tocar_2d(self, &"pilula_consumir", -3.0, 0.04)
+	fechar()
+
 	var resultado: Dictionary = {}
 	if gerenciador != null:
-		resultado = gerenciador.aplicar_escolha(opcao, vidros_atuais)
+		resultado = gerenciador.aplicar_escolha(opcao, vidros_snapshot)
 
-	BancoAudioDelusio.tocar_2d(self, &"pilula_consumir", -3.0, 0.04)
 	escolha_feita.emit(opcao, resultado)
-	fechar()
 	return resultado

@@ -37,7 +37,7 @@ transform = Transform3D(0.76, 0, 0, 0, 0.76, 0, 0, 0, 0.76, 0, 0, 0)
 shape = SubResource("WorldBoundaryShape3D_chao")
 
 [node name="CharacterBody3D" type="CharacterBody3D" parent="." unique_id=1692737834 node_paths=PackedStringArray("reticula") groups=["player"]]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 15, 0.1, 0)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 15, 1.2991959, 0)
 script = ExtResource("2_player")
 reticula = NodePath("../Hud/ColorRect")
 
@@ -67,19 +67,19 @@ light_color = Color(0.45, 0.56, 0.78, 1)
 light_energy = 0.55
 shadow_enabled = true
 
-[node name="LuzNoiteEntrada" type="OmniLight3D" parent="."]
+[node name="LuzNoiteEntrada" type="OmniLight3D" parent="." unique_id=1822956591]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 14, 0)
 light_color = Color(0.38, 0.5, 0.75, 1)
 light_energy = 1.2
 omni_range = 45.0
 
-[node name="LuzNoiteFundo" type="OmniLight3D" parent="."]
+[node name="LuzNoiteFundo" type="OmniLight3D" parent="." unique_id=2002636304]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -45, 14, 0)
 light_color = Color(0.32, 0.44, 0.68, 1)
 light_energy = 1.1
 omni_range = 45.0
 
-[node name="LuzCerebro" type="OmniLight3D" parent="."]
+[node name="LuzCerebro" type="OmniLight3D" parent="." unique_id=1813403556]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -31, 33, 0)
 light_color = Color(0.92, 0.8, 0.86, 1)
 light_energy = 4.0

@@ -19,6 +19,7 @@ func _init() -> void:
 	exigir_lanterna_a_noite = false
 
 func _ready() -> void:
+	add_to_group("portas")
 	prompt_interacao = "Abrir Porta"
 	_resolver_animation_player()
 	_deduzir_animacoes_automaticas()
@@ -127,6 +128,29 @@ func _obter_animacao_fechar() -> String:
 
 	return ""
 
+func definir_aberta_instantaneo(aberta: bool) -> void:
+	if animation_player == null:
+		_resolver_animation_player()
+	esta_aberta = aberta
+	animando = false
+	prompt_interacao = "Fechar Porta" if aberta else "Abrir Porta"
+	if animation_player == null:
+		return
+	var anim := _obter_animacao_abrir() if aberta else _obter_animacao_fechar()
+	if not anim.is_empty():
+		animation_player.play(anim)
+		var comp := animation_player.current_animation_length
+		if comp > 0.0:
+			animation_player.seek(comp, true)
+		animation_player.stop(true)
+	elif not aberta:
+		var anim_abrir := _obter_animacao_abrir()
+		if not anim_abrir.is_empty():
+			animation_player.play(anim_abrir)
+			animation_player.seek(0.0, true)
+			animation_player.stop(true)
+
+
 func abrir_porta() -> void:
 	if animation_player == null:
 		_resolver_animation_player()
@@ -136,12 +160,14 @@ func abrir_porta() -> void:
 
 	var anim := _obter_animacao_abrir()
 	if anim != "":
+		esta_aberta = true
 		animando = true
 		prompt_interacao = "Fechar Porta"
 		BancoAudioDelusio.tocar_3d(self, &"porta_abrir", global_position, -3.0, 18.0)
 		animation_player.play(anim)
+		if GameManager.instance != null:
+			GameManager.instance.atualizar_hud()
 		await animation_player.animation_finished
-		esta_aberta = true
 		animando = false
 	else:
 		push_warning("PortaEntrada: Nenhuma animação de abertura encontrada para '%s'." % animacao_abrir)
@@ -164,6 +190,10 @@ func fechar_porta() -> void:
 		await animation_player.animation_finished
 		esta_aberta = false
 		animando = false
+		if GameManager.instance != null:
+			if GameManager.instance.has_method("ao_fechar_porta_madrugada"):
+				GameManager.instance.ao_fechar_porta_madrugada()
+			GameManager.instance.atualizar_hud()
 	elif anim_abrir != "":
 		# Se não houver animação dedicada de fechar, toca a de abrir em reverso
 		animando = true
@@ -173,5 +203,9 @@ func fechar_porta() -> void:
 		await animation_player.animation_finished
 		esta_aberta = false
 		animando = false
+		if GameManager.instance != null:
+			if GameManager.instance.has_method("ao_fechar_porta_madrugada"):
+				GameManager.instance.ao_fechar_porta_madrugada()
+			GameManager.instance.atualizar_hud()
 	else:
 		push_warning("PortaEntrada: Nenhuma animação para fechar a porta.")

@@ -311,7 +311,7 @@ func _tem_menu_modal_cursor_ativo() -> bool:
 	if tree == null:
 		return false
 	for node in tree.get_nodes_in_group("modal_cursor_ui"):
-		if node is CanvasItem and (node as CanvasItem).visible:
+		if node is CanvasItem and (node as CanvasItem).is_visible_in_tree():
 			return true
 	return false
 

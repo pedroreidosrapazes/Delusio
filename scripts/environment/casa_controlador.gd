@@ -265,6 +265,7 @@ func _sincronizar_portas() -> void:
 		# Se o StaticBody3D ainda não tem o script de PortaEntrada, aplica dinamicamente
 		if corpo_colisao.get_script() != script_porta:
 			corpo_colisao.set_script(script_porta)
+		corpo_colisao.add_to_group("portas")
 
 		# Configura as propriedades de animação
 		corpo_colisao.set("animation_player", animation_player)
@@ -320,11 +321,12 @@ func _sincronizar_radio() -> void:
 	if stream_noticia != null:
 		corpo_radio.set("audios_dias", [stream_noticia])
 
-	# Vincula ao GameManager caso esteja vazio e inicia transmissão do dia se pendente
+	# Vincula ao GameManager caso esteja vazio; o boletim matinal inicia após a escolha das pílulas
 	if GameManager.instance != null:
 		if GameManager.instance.radio == null:
 			GameManager.instance.radio = corpo_radio
-		if GameManager.instance.horario_atual == 0 and corpo_radio.has_method("esta_transmitindo"):
+		var deve_aguardar_pilulas := DisplayServer.get_name() != "headless" and get_tree() != null and get_tree().get_first_node_in_group("modal_cursor_ui") != null
+		if not deve_aguardar_pilulas and DisplayServer.get_name() != "headless" and GameManager.instance.horario_atual == 0 and not GameManager.instance.evento_madrugada_ativo and not GameManager.instance.em_pesadelo and corpo_radio.has_method("esta_transmitindo"):
 			if not corpo_radio.esta_transmitindo():
 				corpo_radio.call_deferred("tocar_noticia", GameManager.instance.dia_atual)
 

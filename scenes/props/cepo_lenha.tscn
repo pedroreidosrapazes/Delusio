@@ -1,0 +1,48 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/interactables/cepo_lenha.gd" id="1_cepo"]
+[ext_resource type="PackedScene" path="res://assets/props/lenha/cepo_corte.glb" id="2_cepo_glb"]
+[ext_resource type="PackedScene" path="res://assets/props/lenha/tora_inteira.glb" id="3_tora_glb"]
+[ext_resource type="PackedScene" path="res://scenes/props/meia_tora_esq.tscn" id="4_meia_esq"]
+[ext_resource type="PackedScene" path="res://scenes/props/meia_tora_dir.tscn" id="5_meia_dir"]
+[ext_resource type="AudioStream" path="res://assets/audio/sfx/sfx_tora_colocar.wav" id="6_som_colocar"]
+[ext_resource type="AudioStream" path="res://assets/audio/sfx/sfx_machado_rachar.wav" id="7_som_rachar"]
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_cepo"]
+height = 0.65
+radius = 0.45
+
+[node name="CepoLenha" type="StaticBody3D"]
+script = ExtResource("1_cepo")
+cena_meia_tora = ExtResource("4_meia_esq")
+cena_meia_tora_dir = ExtResource("5_meia_dir")
+som_colocar = ExtResource("6_som_colocar")
+som_rachar = ExtResource("7_som_rachar")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.325, 0)
+shape = SubResource("CylinderShape3D_cepo")
+
+[node name="MalhaCepo" parent="." instance=ExtResource("2_cepo_glb")]
+
+[node name="PontoTora" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.59, 0)
+
+[node name="ToraInteira" parent="." instance=ExtResource("3_tora_glb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.59, 0)
+visible = false
+
+[node name="AudioMachado" type="AudioStreamPlayer3D" parent="."]
+max_distance = 20.0
+
+[node name="ParticulasLascas" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+emitting = false
+amount = 14
+lifetime = 0.55
+one_shot = true
+explosiveness = 0.95
+direction = Vector3(0, 1, 0)
+spread = 65.0
+initial_velocity_min = 2.0
+initial_velocity_max = 4.2

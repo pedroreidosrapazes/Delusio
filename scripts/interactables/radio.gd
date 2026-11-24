@@ -79,6 +79,14 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 	}
 ]
 
+@export_category("Transmissão da Madrugada")
+@export var frases_madrugada: Array[String] = [
+	"...três horas da madrugada... [CHIADO] ...sinal instável na zona rural...",
+	"...a porta não deveria estar aberta. A tranca foi aberta por dentro...",
+	"...ninguém forçou a entrada... você saiu enquanto dormia...",
+	"...olhe para a porta. O que você fez lá fora?"
+]
+
 @export_category("Fallback de Áudio Longo (Opcional)")
 @export var audios_dias: Array[AudioStream] = []
 
@@ -98,6 +106,11 @@ var _volume_base_db: float = 0.0
 var _tween_fade_voz: Tween
 var _modo_audio_legado: bool = false
 var _cursor_clipe_longo: float = 0.0
+var _modo_madrugada: bool = false
+var _em_falha_sinal: bool = false
+var _falha_pendente: bool = false
+var _tempo_falha_restante: float = 0.0
+var _pos_char_falha: int = 0
 
 
 var ultima_zona_estatica: String = ""
@@ -253,6 +266,31 @@ func parar_radio() -> void:
 
 
 
+func tocar_transmissao_madrugada() -> void:
+	inicializar_radio()
+	_interromper_transmissao_interna(false)
+	if audio_player == null:
+		return
+
+	_modo_madrugada = true
+	_fila_frases.clear()
+	for f in frases_madrugada:
+		var t := str(f).strip_edges()
+		if not t.is_empty():
+			_fila_frases.append(t)
+	if _fila_frases.is_empty():
+		return
+
+	_pausa_atual = 1.4
+	_indice_frase = 0
+	interacao_ativa = true
+	prompt_interacao = "Desligar Rádio"
+	audio_player.pitch_scale = 1.0
+	transmissao_iniciada.emit(_dia_atual_transmissao)
+	_atualizar_proximidade_ouvinte(true)
+	_iniciar_frase_atual()
+
+
 func tocar_estatica_direcional(zona: String) -> void:
 	_garantir_audio_player()
 	ultima_zona_estatica = zona
@@ -315,6 +353,9 @@ func _iniciar_frase_atual() -> void:
 	_texto_atual = _fila_frases[_indice_frase]
 	_caracteres_visiveis = mini(1, _texto_atual.length())
 	_tempo_acumulado_char = 0.0
+	_em_falha_sinal = false
+	_falha_pendente = _modo_madrugada and _indice_frase < 3 and _texto_atual.length() > 16
+	_pos_char_falha = _texto_atual.length() / 2
 	_estado = EstadoTransmissao.DIGITANDO
 
 	legenda_atualizada.emit(_texto_atual, _caracteres_visiveis)
@@ -327,12 +368,31 @@ func _processar_digitacao(delta: float) -> void:
 		_entrar_em_pausa_frase()
 		return
 
+	if _em_falha_sinal:
+		_tempo_falha_restante -= delta
+		if _tempo_falha_restante <= 0.0:
+			_em_falha_sinal = false
+			if audio_player != null:
+				audio_player.pitch_scale = randf_range(minf(pitch_min, pitch_max), maxf(pitch_min, pitch_max))
+			legenda_atualizada.emit(_texto_atual, _caracteres_visiveis)
+		return
+
 	_tempo_acumulado_char += delta
 	var passo := maxf(0.005, velocidade_texto)
 
 	while _tempo_acumulado_char >= passo and _caracteres_visiveis < total_chars:
 		_tempo_acumulado_char -= passo
 		_caracteres_visiveis += 1
+		if _falha_pendente and _caracteres_visiveis >= _pos_char_falha:
+			_falha_pendente = false
+			_em_falha_sinal = true
+			_tempo_falha_restante = 0.5
+			if audio_player != null:
+				audio_player.pitch_scale = 0.65
+			var prefixo := _texto_atual.substr(0, _caracteres_visiveis)
+			var texto_chiado := prefixo + "...#%&..." + _texto_atual.substr(_caracteres_visiveis)
+			legenda_atualizada.emit(texto_chiado, _caracteres_visiveis + 9)
+			return
 		legenda_atualizada.emit(_texto_atual, _caracteres_visiveis)
 
 	var restantes := total_chars - _caracteres_visiveis
@@ -356,6 +416,11 @@ func _entrar_em_pausa_frase() -> void:
 
 func _concluir_ciclo_boletim() -> void:
 	_parar_voz_suavemente()
+	if _modo_madrugada:
+		_modo_madrugada = false
+		transmissao_finalizada.emit()
+		parar_radio()
+		return
 	if repetir_transmissao and not _fila_frases.is_empty():
 		_estado = EstadoTransmissao.PAUSA_REPETICAO
 		_tempo_pausa_restante = maxf(0.5, pausa_entre_repeticoes)
@@ -384,6 +449,9 @@ func _interromper_transmissao_interna(emitir_desligado: bool) -> void:
 	_caracteres_visiveis = 0
 	_ultima_proximidade = -1.0
 	_cursor_clipe_longo = 0.0
+	_modo_madrugada = false
+	_em_falha_sinal = false
+	_falha_pendente = false
 
 	if _tween_fade_voz and _tween_fade_voz.is_valid():
 		_tween_fade_voz.kill()
@@ -391,6 +459,7 @@ func _interromper_transmissao_interna(emitir_desligado: bool) -> void:
 	if audio_player != null:
 		audio_player.stop()
 		audio_player.volume_db = _volume_base_db
+		audio_player.pitch_scale = 1.0
 
 	if emitir_desligado:
 		radio_desligado.emit()

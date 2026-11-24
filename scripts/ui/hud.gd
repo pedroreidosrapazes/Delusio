@@ -5,6 +5,8 @@ extends CanvasLayer
 
 const CENA_LANTERNA: PackedScene = preload("res://scenes/props/flashlight.tscn")
 const CENA_SILVER_TAPE: PackedScene = preload("res://assets/props/fita_silver_tape/fita_silver_tape.blend")
+const CENA_FOICE: PackedScene = preload("res://assets/Foiceblend.blend")
+const CENA_MACHADO: PackedScene = preload("res://assets/props/lenha/machado_ps1.glb")
 const FILTRO_DELUSIO_CONTROLADOR := preload("res://scripts/visual/filtro_delusio_controlador.gd")
 const MENU_ESCOLHA_MEDICAMENTOS := preload("res://scripts/ui/menu_escolha_medicamentos.gd")
 const PAINEL_LEITURA_DOCUMENTO := preload("res://scripts/ui/painel_leitura_documento.gd")
@@ -23,6 +25,8 @@ var _slots: Array[Dictionary] = []
 var _temporizador: Timer
 var _viewport_icone: SubViewport
 var _viewport_icone_silver_tape: SubViewport
+var _viewport_icone_foice: SubViewport
+var _viewport_icone_machado: SubViewport
 var _estilo_normal: StyleBoxFlat
 var _estilo_selecionado: StyleBoxFlat
 
@@ -39,6 +43,10 @@ var _alvo_focado_atual: Interactable = null
 var menu_medicamentos: MenuEscolhaMedicamentos = null
 var painel_leitura: PainelLeituraDocumento = null
 var _tela_game_over: TelaGameOver = null
+var _label_pensamento: Label = null
+var _tween_pensamento: Tween = null
+var _pensamento_pendente_modal: Dictionary = {}
+var _token_status_temp: int = 0
 var _aguardando_banner_noite: bool = false
 var _tween_banner_noite: Tween = null
 
@@ -47,8 +55,18 @@ func _ready() -> void:
 	layer = 1
 
 	_criar_filtro_delusio()
+	_criar_painel_sequencia()
+	_criar_painel_lista_tarefas()
+	_criar_legenda_radio()
+	_criar_prompt_interacao()
+	_criar_indicadores_fase2()
+	_criar_banner_noite()
+	_criar_hotbar()
+	_criar_label_pensamento()
 	_criar_menu_medicamentos()
 	_criar_painel_leitura()
+	_criar_tela_game_over()
+
 	if GameManager.instance:
 		GameManager.instance.tarefas_atualizadas.connect(_on_tarefas_atualizadas)
 		GameManager.instance.status_temporario.connect(_on_status_temporario)
@@ -64,19 +82,19 @@ func _ready() -> void:
 			GameManager.instance.noite_sobrevivida.connect(_ao_noite_sobrevivida)
 		if GameManager.instance.has_signal("game_over_disparado"):
 			GameManager.instance.game_over_disparado.connect(_ao_game_over)
+		if GameManager.instance.has_signal("pensamento_exibido"):
+			GameManager.instance.pensamento_exibido.connect(mostrar_pensamento)
 		if _filtro_delusio:
 			_filtro_delusio.definir_estado_horario(GameManager.instance.horario_atual, true)
-		if DisplayServer.get_name() != "headless" and not GameManager.instance.em_pesadelo:
+		if GameManager.instance.em_pesadelo:
+			_ocultar_interface_fazenda_em_pesadelo()
+		elif (
+			DisplayServer.get_name() != "headless"
+			and not GameManager.instance.evento_madrugada_ativo
+			and GameManager.instance.horario_atual == 0
+			and not GameManager.instance.jogo_encerrado
+		):
 			call_deferred("abrir_menu_medicamentos")
-
-	_criar_painel_sequencia()
-	_criar_painel_lista_tarefas()
-	_criar_legenda_radio()
-	_criar_prompt_interacao()
-	_criar_indicadores_fase2()
-	_criar_banner_noite()
-	_criar_hotbar()
-	_criar_tela_game_over()
 
 	if player:
 		player.hotbar_alterada.connect(_sincronizar_hotbar)
@@ -94,6 +112,8 @@ func _ready() -> void:
 		_sincronizar_hotbar()
 	_atualizar_label_timer_dia()
 	_atualizar_indicador_lanterna()
+	if GameManager.instance != null and GameManager.instance.em_pesadelo:
+		_ocultar_interface_fazenda_em_pesadelo()
 	call_deferred("_aplicar_configuracoes_salvas")
 
 
@@ -124,8 +144,8 @@ func _criar_painel_leitura() -> void:
 	painel_leitura = PAINEL_LEITURA_DOCUMENTO.new()
 	painel_leitura.name = "PainelLeituraDocumento"
 	painel_leitura.filtro_delusio = _filtro_delusio
-	painel_leitura.leitura_aberta.connect(func(_t): _atualizar_prompt_interacao())
-	painel_leitura.leitura_fechada.connect(func(): _atualizar_prompt_interacao())
+	painel_leitura.leitura_aberta.connect(func(_t): _atualizar_prompt_interacao(); _ocultar_pensamento_imediato())
+	painel_leitura.leitura_fechada.connect(func(): _atualizar_prompt_interacao(); _tentar_exibir_pensamento_pendente())
 	add_child(painel_leitura)
 
 
@@ -174,6 +194,22 @@ func alternar_lista_tarefas() -> void:
 		_label_dica_lista_tarefas.text = "[X] Ocultar Tarefas" if _painel_lista_tarefas.esta_aberta() else "[X] Lista de Tarefas"
 
 
+func _ocultar_interface_fazenda_em_pesadelo() -> void:
+	if label_tarefas != null:
+		label_tarefas.visible = false
+	if _label_timer_dia != null:
+		_label_timer_dia.visible = false
+	if _label_estado_lanterna != null:
+		_label_estado_lanterna.visible = false
+	if _label_dica_lista_tarefas != null:
+		_label_dica_lista_tarefas.visible = false
+	if _painel_lista_tarefas != null:
+		_painel_lista_tarefas.visible = false
+	if _barra != null:
+		_barra.visible = false
+	_ocultar_pensamento_imediato()
+
+
 func _criar_menu_medicamentos() -> void:
 	if menu_medicamentos != null:
 		return
@@ -182,13 +218,22 @@ func _criar_menu_medicamentos() -> void:
 	menu_medicamentos.filtro_delusio = _filtro_delusio
 	if GameManager.instance:
 		menu_medicamentos.gerenciador = GameManager.instance.gerenciador_medicamentos
+	if menu_medicamentos.has_signal("escolha_feita") and not menu_medicamentos.escolha_feita.is_connected(_ao_finalizar_menu_medicamentos):
+		menu_medicamentos.escolha_feita.connect(_ao_finalizar_menu_medicamentos)
 	add_child(menu_medicamentos)
 
 
+func _ao_finalizar_menu_medicamentos(_opcao: int, _resultado: Dictionary) -> void:
+	_tentar_exibir_pensamento_pendente()
+
+
 func abrir_menu_medicamentos(vidros: Dictionary = {}) -> void:
+	if GameManager.instance != null and (GameManager.instance.em_pesadelo or GameManager.instance.evento_madrugada_ativo or GameManager.instance.jogo_encerrado):
+		return
 	if menu_medicamentos == null:
 		_criar_menu_medicamentos()
 	if menu_medicamentos != null:
+		_ocultar_pensamento_imediato()
 		menu_medicamentos.filtro_delusio = _filtro_delusio
 		if GameManager.instance and menu_medicamentos.gerenciador == null:
 			menu_medicamentos.gerenciador = GameManager.instance.gerenciador_medicamentos
@@ -339,6 +384,82 @@ func obter_label_timer_dia() -> Label:
 
 func obter_label_estado_lanterna() -> Label:
 	return _label_estado_lanterna
+
+
+func _criar_label_pensamento() -> void:
+	if _label_pensamento != null:
+		return
+	_label_pensamento = Label.new()
+	_label_pensamento.name = "LabelPensamento"
+	_label_pensamento.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label_pensamento.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label_pensamento.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_label_pensamento.offset_left = 120.0
+	_label_pensamento.offset_right = -120.0
+	_label_pensamento.offset_top = -145.0
+	_label_pensamento.offset_bottom = -95.0
+	_label_pensamento.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label_pensamento.add_theme_font_size_override("font_size", 18)
+	_label_pensamento.add_theme_color_override("font_color", Color(0.84, 0.85, 0.88, 1.0))
+	_label_pensamento.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	_label_pensamento.add_theme_constant_override("shadow_offset_x", 1)
+	_label_pensamento.add_theme_constant_override("shadow_offset_y", 1)
+	_label_pensamento.z_index = -1
+	_label_pensamento.visible = false
+	_label_pensamento.modulate.a = 0.0
+	add_child(_label_pensamento)
+
+
+func _tem_modal_cursor_visivel() -> bool:
+	var tree := get_tree()
+	if tree == null:
+		return false
+	for node in tree.get_nodes_in_group("modal_cursor_ui"):
+		if node is CanvasItem and (node as CanvasItem).is_visible_in_tree():
+			return true
+	return false
+
+
+func _ocultar_pensamento_imediato() -> void:
+	if _tween_pensamento != null and _tween_pensamento.is_valid():
+		_tween_pensamento.kill()
+	if _label_pensamento != null:
+		_label_pensamento.modulate.a = 0.0
+		_label_pensamento.visible = false
+
+
+func _tentar_exibir_pensamento_pendente() -> void:
+	if _pensamento_pendente_modal.is_empty():
+		return
+	if _tem_modal_cursor_visivel():
+		return
+	var p := _pensamento_pendente_modal
+	_pensamento_pendente_modal = {}
+	call_deferred("mostrar_pensamento", str(p.get("texto", "")), float(p.get("duracao", 3.0)))
+
+
+func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
+	if texto.is_empty():
+		return
+	if GameManager.instance != null and GameManager.instance.em_pesadelo:
+		return
+	if _tem_modal_cursor_visivel():
+		_pensamento_pendente_modal = {"texto": texto, "duracao": duracao}
+		_ocultar_pensamento_imediato()
+		return
+	_criar_label_pensamento()
+	if _label_pensamento == null:
+		return
+	_label_pensamento.text = '"%s"' % texto
+	_label_pensamento.visible = true
+	if _tween_pensamento != null and _tween_pensamento.is_valid():
+		_tween_pensamento.kill()
+	_label_pensamento.modulate.a = 0.0
+	_tween_pensamento = create_tween()
+	_tween_pensamento.tween_property(_label_pensamento, "modulate:a", 1.0, 0.35)
+	_tween_pensamento.tween_interval(maxf(0.5, duracao))
+	_tween_pensamento.tween_property(_label_pensamento, "modulate:a", 0.0, 0.6)
+	_tween_pensamento.tween_callback(func(): _label_pensamento.visible = false)
 
 
 func obter_tela_game_over() -> TelaGameOver:
@@ -526,6 +647,12 @@ func _sincronizar_hotbar() -> void:
 		elif id == &"silver_tape":
 			_preparar_icone_silver_tape()
 			(_slots[indice]["icone"] as TextureRect).texture = _viewport_icone_silver_tape.get_texture()
+		elif id == &"foice":
+			_preparar_icone_foice()
+			(_slots[indice]["icone"] as TextureRect).texture = _viewport_icone_foice.get_texture()
+		elif id == &"machado":
+			_preparar_icone_machado()
+			(_slots[indice]["icone"] as TextureRect).texture = _viewport_icone_machado.get_texture()
 		else:
 			(_slots[indice]["icone"] as TextureRect).texture = null
 	_atualizar_destaque()
@@ -630,6 +757,78 @@ func _preparar_icone_silver_tape() -> void:
 	camera_icone.current = true
 
 
+func _preparar_icone_foice() -> void:
+	if _viewport_icone_foice:
+		return
+	_viewport_icone_foice = SubViewport.new()
+	_viewport_icone_foice.name = "FoiceIconViewport"
+	_viewport_icone_foice.size = Vector2i(128, 128)
+	_viewport_icone_foice.transparent_bg = true
+	_viewport_icone_foice.own_world_3d = true
+	_viewport_icone_foice.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(_viewport_icone_foice)
+
+	var mundo_icone := Node3D.new()
+	_viewport_icone_foice.add_child(mundo_icone)
+	var modelo := CENA_FOICE.instantiate() as Node3D
+	modelo.scale = Vector3(0.35, 0.35, 0.35)
+	modelo.position = Vector3(0.28, 0.05, 0.0)
+	modelo.rotation_degrees = Vector3(0.0, 20.0, -25.0)
+	var mat_madeira := load("res://materials/props/mat_foice_madeira.tres") as Material
+	var mat_ferro := load("res://materials/props/mat_foice_ferro.tres") as Material
+	for child in modelo.find_children("*", "MeshInstance3D", true, false):
+		var mi := child as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			if mat_madeira != null and mi.mesh.get_surface_count() > 0:
+				mi.set_surface_override_material(0, mat_madeira)
+			if mat_ferro != null and mi.mesh.get_surface_count() > 1:
+				mi.set_surface_override_material(1, mat_ferro)
+	mundo_icone.add_child(modelo)
+
+	var luz := DirectionalLight3D.new()
+	luz.rotation_degrees = Vector3(-35.0, -25.0, 0.0)
+	luz.light_energy = 2.8
+	mundo_icone.add_child(luz)
+
+	var camera_icone := Camera3D.new()
+	camera_icone.position = Vector3(0.0, 0.1, 2.2)
+	camera_icone.fov = 42.0
+	mundo_icone.add_child(camera_icone)
+	camera_icone.look_at(Vector3(0.0, 0.05, 0.0))
+	camera_icone.current = true
+
+
+func _preparar_icone_machado() -> void:
+	if _viewport_icone_machado:
+		return
+	_viewport_icone_machado = SubViewport.new()
+	_viewport_icone_machado.name = "MachadoIconViewport"
+	_viewport_icone_machado.size = Vector2i(128, 128)
+	_viewport_icone_machado.transparent_bg = true
+	_viewport_icone_machado.own_world_3d = true
+	_viewport_icone_machado.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(_viewport_icone_machado)
+
+	var mundo_icone := Node3D.new()
+	_viewport_icone_machado.add_child(mundo_icone)
+	var modelo := CENA_MACHADO.instantiate() as Node3D
+	modelo.position = Vector3(0.0, -0.25, 0.0)
+	modelo.rotation_degrees = Vector3(10.0, 55.0, -18.0)
+	mundo_icone.add_child(modelo)
+
+	var luz := DirectionalLight3D.new()
+	luz.rotation_degrees = Vector3(-35.0, -25.0, 0.0)
+	luz.light_energy = 2.8
+	mundo_icone.add_child(luz)
+
+	var camera_icone := Camera3D.new()
+	camera_icone.position = Vector3(0.0, 0.1, 1.15)
+	camera_icone.fov = 40.0
+	mundo_icone.add_child(camera_icone)
+	camera_icone.look_at(Vector3(0.0, 0.05, 0.0))
+	camera_icone.current = true
+
+
 func _ocultar_hotbar() -> void:
 	_barra.hide()
 
@@ -644,6 +843,12 @@ func _on_tarefas_atualizadas(_concluidas: int, _totais: int, mensagem: String) -
 func _on_status_temporario(mensagem: String) -> void:
 	if label_tarefas:
 		label_tarefas.text = mensagem
+	_token_status_temp += 1
+	var token_atual := _token_status_temp
+	if DisplayServer.get_name() != "headless" and is_inside_tree():
+		await get_tree().create_timer(3.0).timeout
+		if is_instance_valid(self) and token_atual == _token_status_temp and GameManager.instance != null:
+			GameManager.instance.atualizar_hud()
 
 
 func _ao_game_over(resumo: Dictionary) -> void:
@@ -665,6 +870,8 @@ func _ao_game_over(resumo: Dictionary) -> void:
 func _ao_noite_sobrevivida(dia_concluido: int, dias_sobr: int, _novo_rec: bool) -> void:
 	if _label_banner_noite == null:
 		return
+	if GameManager.instance != null and (GameManager.instance.em_pesadelo or GameManager.instance.evento_madrugada_ativo or GameManager.instance.jogo_encerrado):
+		return
 	_label_banner_noite.text = "NOITE %d SOBREVIVIDA  •  NOITES: %d" % [dia_concluido, dias_sobr]
 	_label_banner_noite.visible = true
 
@@ -685,8 +892,6 @@ func _ao_noite_sobrevivida(dia_concluido: int, dias_sobr: int, _novo_rec: bool) 
 		_aguardando_banner_noite = false
 		if _label_banner_noite != null:
 			_label_banner_noite.visible = false
-		if GameManager.instance == null or not GameManager.instance.jogo_encerrado:
-			abrir_menu_medicamentos()
 	)
 
 
@@ -699,7 +904,13 @@ func _on_dia_iniciado(_dia: int) -> void:
 		_painel_lista_tarefas.atualizar_lista()
 	_atualizar_label_timer_dia()
 	_atualizar_indicador_lanterna()
-	if DisplayServer.get_name() != "headless" and not _aguardando_banner_noite:
+	if (
+		DisplayServer.get_name() != "headless"
+		and GameManager.instance != null
+		and not GameManager.instance.em_pesadelo
+		and not GameManager.instance.evento_madrugada_ativo
+		and GameManager.instance.horario_atual == 0
+	):
 		abrir_menu_medicamentos()
 
 
@@ -714,20 +925,25 @@ func _atalhos_debug_ativos() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if GameManager.instance != null and GameManager.instance.jogo_encerrado:
+	if GameManager.instance != null and (GameManager.instance.jogo_encerrado or GameManager.instance.em_pesadelo):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_X:
-			if (menu_medicamentos and menu_medicamentos.visible) or (painel_leitura and painel_leitura.visible) or (_painel_sequencia and _painel_sequencia.visible):
+			if (menu_medicamentos and menu_medicamentos.is_visible_in_tree()) or (painel_leitura and painel_leitura.is_visible_in_tree()) or (_painel_sequencia and _painel_sequencia.is_visible_in_tree()):
 				return
 			alternar_lista_tarefas()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_P and _atalhos_debug_ativos():
-			if menu_medicamentos and menu_medicamentos.visible:
+			if GameManager.instance != null and GameManager.instance.evento_madrugada_ativo:
+				return
+			if menu_medicamentos and menu_medicamentos.is_visible_in_tree():
 				menu_medicamentos.fechar()
+				_tentar_exibir_pensamento_pendente()
 			else:
 				abrir_menu_medicamentos()
 		elif event.keycode == KEY_N and GameManager.instance and _atalhos_debug_ativos():
+			if GameManager.instance.evento_madrugada_ativo:
+				return
 			if GameManager.instance.horario_atual != 2:
 				GameManager.instance.iniciar_evento_terror()
 			else:

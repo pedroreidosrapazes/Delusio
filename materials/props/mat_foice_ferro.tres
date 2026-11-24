@@ -1,0 +1,16 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://b5sp34m45oy7i"]
+
+[ext_resource type="Texture2D" uid="uid://dlqkwx38at8id" path="res://assets/environment/cenario/textures/silo_metal_albedo.png" id="1_albedo"]
+[ext_resource type="Texture2D" uid="uid://6amdwme2ppq0" path="res://assets/environment/cenario/textures/silo_metal_normal.png" id="2_normal"]
+
+[resource]
+albedo_color = Color(0.95, 0.97, 1, 1)
+albedo_texture = ExtResource("1_albedo")
+metallic = 0.2
+roughness = 0.48
+emission_enabled = true
+emission = Color(0.18, 0.2, 0.24, 1)
+emission_energy_multiplier = 0.4
+normal_enabled = true
+normal_texture = ExtResource("2_normal")
+texture_filter = 0

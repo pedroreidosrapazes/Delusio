@@ -18,6 +18,7 @@ signal protecao_captura_alterada(ativa: bool)
 signal noite_sobrevivida(dia_concluido: int, dias_sobrevividos: int, novo_recorde: bool)
 signal game_over_disparado(resumo: Dictionary)
 signal documento_lido_registrado(documento_id: StringName)
+signal pensamento_exibido(texto: String, duracao: float)
 
 enum ModoNoturno { NENHUM = 0, VIGILIA_DOMESTICA = 1, TAREFAS_PENDENTES = 2 }
 enum ModoJogo { ENDLESS = 0, HISTORIA = 1 }
@@ -43,7 +44,16 @@ const GERENCIADOR_MEDICAMENTOS := preload("res://scripts/core/gerenciador_medica
 const CENA_PESADELO_PATH: String = "res://scenes/levels/pesadelo.tscn"
 
 @export var duracao_pesadelo_media: float = 20.0
+@export var modo_apenas_dia_1: bool = false
 var em_pesadelo: bool = false
+var _radio_ouvido_hoje: bool = false
+var _tempo_sem_progresso: float = 0.0
+var _dica_inatividade_exibida: bool = false
+var evento_madrugada_ativo: bool = false
+var _pensamento_inicial_pendente: String = ""
+var _radio_iniciado_no_dia: bool = false
+var _posicao_inicial_player: Vector3 = Vector3.ZERO
+var _tem_posicao_inicial_player: bool = false
 
 var pontos_vigilia_ativos: bool = false
 var recargas_luz_disponiveis: int = 2
@@ -78,6 +88,8 @@ var caminho_save_endless: String = RegistroEndless.CAMINHO_PADRAO
 @export var camera_player: Camera3D
 @export var environment_noite: WorldEnvironment
 @export var radio: Node3D
+@export var porta_principal: Node3D
+@export var ponto_acordar_cama: Node3D
 
 
 func _enter_tree() -> void:
@@ -116,7 +128,24 @@ func _ready() -> void:
 		gerenciador_medicamentos.escolha_aplicada.connect(_ao_aplicar_escolha_medicamentos)
 
 	_garantir_esconderijo_cena()
+	if get_tree() != null:
+		var p := get_tree().get_first_node_in_group("player") as Node3D
+		if p != null:
+			_posicao_inicial_player = p.global_position
+			_tem_posicao_inicial_player = true
+	if radio != null and radio.has_signal("transmissao_iniciada") and not radio.transmissao_iniciada.is_connected(_ao_ouvir_radio):
+		radio.transmissao_iniciada.connect(_ao_ouvir_radio)
 	iniciar_novo_dia()
+
+
+func _ao_ouvir_radio(_dia: int = 1) -> void:
+	if not _radio_ouvido_hoje:
+		_radio_ouvido_hoje = true
+		atualizar_hud()
+
+
+func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
+	pensamento_exibido.emit(texto, duracao)
 
 
 func _pode_persistir_save_endless() -> bool:
@@ -149,11 +178,50 @@ func obter_parametros_dificuldade_dia(dia: int = -1) -> Dictionary:
 	}
 
 
+func _fechar_interfaces_modais() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	for node in tree.get_nodes_in_group("modal_cursor_ui"):
+		if node != null and is_instance_valid(node):
+			if node.has_method("fechar"):
+				node.fechar()
+			elif node is CanvasItem:
+				(node as CanvasItem).visible = false
+	if tree.current_scene != null:
+		for lista in tree.current_scene.find_children("*", "PainelListaTarefas", true, false):
+			if lista != null and lista.has_method("fechar"):
+				lista.fechar()
+		for pausa in tree.current_scene.find_children("*", "MenuPausa", true, false):
+			if pausa != null and pausa.has_method("retomar_jogo"):
+				pausa.retomar_jogo(true)
+	if tree.paused:
+		tree.paused = false
+
+
+func _desativar_ameacas_e_eventos_noite() -> void:
+	if diretor_eventos_noite != null and diretor_eventos_noite.has_method("desativar"):
+		diretor_eventos_noite.desativar()
+	if silhueta != null and silhueta.has_method("desativar"):
+		silhueta.desativar()
+	if rondante != null and rondante.has_method("desativar"):
+		rondante.desativar()
+	var tree := get_tree()
+	if tree == null:
+		return
+	for monstro in tree.get_nodes_in_group("monstros_noturnos"):
+		if monstro != null and is_instance_valid(monstro) and monstro.has_method("desativar"):
+			monstro.desativar()
+	for casa in tree.get_nodes_in_group("casa_controlador"):
+		if casa != null and is_instance_valid(casa) and casa.has_method("definir_queda_energia"):
+			casa.definir_queda_energia(false)
+
+
 func _ao_aplicar_escolha_medicamentos(_opcao: int, _resultado: Dictionary) -> void:
 	cargas_segunda_chance_restantes = _calcular_cargas_segunda_chance()
 	protecao_captura_alterada.emit(cargas_segunda_chance_restantes > 0)
 
-	if horario_atual == 0 and not jogo_encerrado:
+	if horario_atual == 0 and not jogo_encerrado and not em_pesadelo and not evento_madrugada_ativo:
 		var mult_t: float = 0.0
 		if gerenciador_medicamentos != null:
 			mult_t = gerenciador_medicamentos.obter_modificador("mult_tempo_dia", 0.0)
@@ -165,17 +233,25 @@ func _ao_aplicar_escolha_medicamentos(_opcao: int, _resultado: Dictionary) -> vo
 		tempo_dia_restante = maxf(1.0, duracao_dia_efetiva * frac_restante)
 		tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
 
-	if gerenciador_medicamentos != null and gerenciador_medicamentos.obter_modificador("resolver_dia_imediato", 0.0) > 0.0:
-		if tarefas_concluidas < tarefas_totais:
-			tarefas_concluidas = tarefas_totais
-			tarefas_concluidas_rodada += tarefas_totais
-			atualizar_hud()
-			if modo_noturno == ModoNoturno.NENHUM:
-				modo_noturno = ModoNoturno.VIGILIA_DOMESTICA
-			iniciar_evento_terror()
+		if gerenciador_medicamentos != null and gerenciador_medicamentos.obter_modificador("resolver_dia_imediato", 0.0) > 0.0:
+			if tarefas_concluidas < tarefas_totais:
+				tarefas_concluidas = tarefas_totais
+				tarefas_concluidas_rodada += tarefas_totais
+				atualizar_hud()
+				if modo_noturno == ModoNoturno.NENHUM:
+					modo_noturno = ModoNoturno.VIGILIA_DOMESTICA
+				iniciar_evento_terror()
 
-	if radio and radio.has_method("tocar_noticia") and not jogo_encerrado:
-		radio.tocar_noticia(dia_atual)
+	if horario_atual == 0 and not jogo_encerrado and not em_pesadelo and not evento_madrugada_ativo:
+		if not _pensamento_inicial_pendente.is_empty():
+			var msg_inicial := _pensamento_inicial_pendente
+			_pensamento_inicial_pendente = ""
+			if DisplayServer.get_name() != "headless":
+				mostrar_pensamento(msg_inicial, 3.8)
+
+		if radio and radio.has_method("tocar_noticia") and not _radio_iniciado_no_dia:
+			_radio_iniciado_no_dia = true
+			radio.tocar_noticia(dia_atual)
 
 
 func registrar_documento_lido(documento_id: StringName) -> void:
@@ -239,6 +315,13 @@ func processar_tempo_dia(delta: float) -> void:
 				modo_noturno = ModoNoturno.VIGILIA_DOMESTICA
 			iniciar_evento_terror()
 
+	if horario_atual < 2 and tarefas_concluidas < tarefas_totais:
+		_tempo_sem_progresso += delta
+		if _tempo_sem_progresso >= 45.0 and not _dica_inatividade_exibida:
+			_dica_inatividade_exibida = true
+			if DisplayServer.get_name() != "headless":
+				mostrar_pensamento("O paiol fica perto da lavoura... a foice e o machado devem estar lá dentro.", 4.5)
+
 
 func _process(delta: float) -> void:
 	processar_tempo_dia(delta)
@@ -246,6 +329,8 @@ func _process(delta: float) -> void:
 
 func iniciar_novo_dia() -> void:
 	jogo_encerrado = false
+	em_pesadelo = false
+	evento_madrugada_ativo = false
 	capturas_sofridas_na_noite = 0
 	ultimo_resumo_game_over.clear()
 	cargas_segunda_chance_restantes = _calcular_cargas_segunda_chance()
@@ -260,6 +345,12 @@ func iniciar_novo_dia() -> void:
 	rastros_inspecionados = 0
 	fusiveis_religados_noite = 0
 	_ultimo_segundo_emitido = -1
+	_radio_ouvido_hoje = false
+	_radio_iniciado_no_dia = false
+	_pensamento_inicial_pendente = ""
+	_tempo_sem_progresso = 0.0
+	_dica_inatividade_exibida = false
+	_desativar_ameacas_e_eventos_noite()
 
 	var mult_t: float = 0.0
 	if gerenciador_medicamentos != null:
@@ -306,29 +397,68 @@ func iniciar_novo_dia() -> void:
 	if radio and radio.has_method("parar_radio"):
 		radio.parar_radio()
 
+	if DisplayServer.get_name() != "headless":
+		var tem_hud_ou_modal := get_tree() != null and (
+			get_tree().get_first_node_in_group("modal_cursor_ui") != null
+			or (get_tree().current_scene != null and get_tree().current_scene.get_node_or_null("Hud") != null)
+		)
+		if tem_hud_ou_modal:
+			_pensamento_inicial_pendente = "Mais um dia silencioso... Melhor ouvir o rádio e começar o trabalho."
+		else:
+			call_deferred("mostrar_pensamento", "Mais um dia silencioso... Melhor ouvir o rádio e começar o trabalho.", 3.8)
+
 
 func progredir_tarefa(_id_tarefa: String = "", _quantidade: int = 1) -> void:
 	concluir_tarefa()
 
 
-func concluir_tarefa(_id_tarefa: String = "") -> void:
+func concluir_tarefa(id_tarefa: String = "") -> void:
 	if jogo_encerrado:
 		return
 	tarefas_concluidas += 1
 	tarefas_concluidas_rodada += 1
+	_tempo_sem_progresso = 0.0
+	_dica_inatividade_exibida = false
 	atualizar_hud()
 
 	if tarefas_concluidas >= tarefas_totais:
 		if modo_noturno == ModoNoturno.NENHUM:
 			modo_noturno = ModoNoturno.VIGILIA_DOMESTICA
+		iniciar_evento_terror()
+		if DisplayServer.get_name() != "headless":
+			mostrar_pensamento("Escureceu rápido demais... Não devo ficar aqui fora. Preciso ir dormir.", 4.0)
+	else:
+		if DisplayServer.get_name() != "headless":
+			var msg_p := "Menos uma coisa para fazer."
+			if id_tarefa == "cortar_lenha":
+				msg_p = "Lenha pronta para a noite."
+			elif id_tarefa == "rocar_mato":
+				msg_p = "A lavoura está limpa. Menos uma coisa para fazer."
+			mostrar_pensamento(msg_p, 3.0)
+		if tarefas_totais >= 2 and tarefas_concluidas == tarefas_totais - 1 and horario_atual == 0:
+			horario_atual = 1
+			if environment_noite and environment_noite.has_method("mudar_horario"):
+				environment_noite.mudar_horario(1, _obter_duracao_transicao_clima())
+			horario_alterado.emit(1)
+			tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
 
 
 func atualizar_hud() -> void:
 	var msg: String
-	if tarefas_concluidas < tarefas_totais:
-		msg = "Dia %d | Tarefas: %d / %d" % [dia_atual, tarefas_concluidas, tarefas_totais]
+	if evento_madrugada_ativo:
+		if _existem_portas_abertas():
+			msg = "Verifique o rádio na sala e feche a porta."
+		else:
+			msg = "Porta trancada. Volte para a cama e durma."
+	elif tarefas_concluidas >= tarefas_totais:
+		if _existem_portas_abertas():
+			msg = "Feche todas as portas da casa antes de dormir."
+		else:
+			msg = "A noite caiu. Volte para dentro de casa e vá dormir."
+	elif not _radio_ouvido_hoje and tarefas_concluidas == 0:
+		msg = "Ouça o rádio na casa e verifique os afazeres da fazenda."
 	else:
-		msg = "Dia %d | Vá para a casa e durma na cama!" % dia_atual
+		msg = "Tarefas da Fazenda (%d/%d) — Roce a plantação e corte lenha." % [tarefas_concluidas, tarefas_totais]
 
 	if label_tarefas:
 		label_tarefas.text = msg
@@ -336,9 +466,86 @@ func atualizar_hud() -> void:
 	tarefas_atualizadas.emit(tarefas_concluidas, tarefas_totais, msg)
 
 
+func iniciar_evento_madrugada() -> void:
+	evento_madrugada_ativo = true
+	horario_atual = 2
+	_radio_iniciado_no_dia = true
+	_pensamento_inicial_pendente = ""
+	_desativar_ameacas_e_eventos_noite()
+	_fechar_interfaces_modais()
+
+	if get_tree() != null:
+		var p := get_tree().get_first_node_in_group("player") as CharacterBody3D
+		if p != null:
+			p.velocity = Vector3.ZERO
+			if ponto_acordar_cama != null:
+				p.global_position = ponto_acordar_cama.global_position
+			elif _tem_posicao_inicial_player:
+				p.global_position = _posicao_inicial_player
+
+	if DisplayServer.get_name() != "headless":
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+	if environment_noite and environment_noite.has_method("mudar_horario"):
+		environment_noite.mudar_horario(2, 0.0) # EstadoDia.NOITE
+	horario_alterado.emit(2)
+
+	var porta := _obter_porta_principal()
+	if porta != null and porta.has_method("definir_aberta_instantaneo"):
+		porta.definir_aberta_instantaneo(true)
+	elif porta != null and ("esta_aberta" in porta):
+		porta.esta_aberta = true
+
+	if radio != null and radio.has_method("tocar_transmissao_madrugada"):
+		radio.tocar_transmissao_madrugada()
+
+	atualizar_hud()
+	if DisplayServer.get_name() != "headless":
+		mostrar_pensamento("Que barulho é esse...? Eu desliguei o rádio antes de dormir.", 4.0)
+
+
+func ao_fechar_porta_madrugada() -> void:
+	if not evento_madrugada_ativo:
+		return
+	if not _existem_portas_abertas():
+		if DisplayServer.get_name() != "headless":
+			mostrar_pensamento("Porta trancada. Preciso voltar a dormir.", 3.5)
+		atualizar_hud()
+
+
+func _obter_porta_principal() -> Node3D:
+	if porta_principal != null and is_instance_valid(porta_principal):
+		return porta_principal
+	var tree := get_tree()
+	if tree == null:
+		return null
+	for porta in tree.get_nodes_in_group("portas"):
+		if porta is Node3D and ("entrada" in porta.name.to_lower() or (porta.get_parent() != null and porta.get_parent().name.to_lower() == "portaentrada")):
+			return porta as Node3D
+	var lista := tree.get_nodes_in_group("portas")
+	return lista[0] as Node3D if not lista.is_empty() else null
+
+
+func _existem_portas_abertas() -> bool:
+	var tree := get_tree()
+	if tree == null:
+		return false
+	for porta in tree.get_nodes_in_group("portas"):
+		if porta != null and is_instance_valid(porta) and ("esta_aberta" in porta) and bool(porta.esta_aberta):
+			return true
+	if tree.current_scene != null:
+		for porta in tree.current_scene.find_children("*", "PortaEntrada", true, false):
+			if porta != null and is_instance_valid(porta) and ("esta_aberta" in porta) and bool(porta.esta_aberta):
+				return true
+	return false
+
+
 func iniciar_evento_terror() -> void:
 	print("A noite caiu...")
 	horario_atual = 2
+	_pensamento_inicial_pendente = ""
+	if not evento_madrugada_ativo and radio and radio.has_method("parar_radio"):
+		radio.parar_radio()
 
 	if modo_noturno == ModoNoturno.NENHUM:
 		if tarefas_concluidas >= tarefas_totais:
@@ -346,9 +553,10 @@ func iniciar_evento_terror() -> void:
 		else:
 			modo_noturno = ModoNoturno.TAREFAS_PENDENTES
 
-	# Transiciona a iluminação para NOITE
+	# Transiciona a iluminação para NOITE (suave de 1.5s fora do headless)
+	var dur_noite := 1.5 if DisplayServer.get_name() != "headless" else 0.0
 	if environment_noite and environment_noite.has_method("mudar_horario"):
-		environment_noite.mudar_horario(2) # 2 = NOITE
+		environment_noite.mudar_horario(2, dur_noite) # 2 = NOITE
 	horario_alterado.emit(2)
 	tempo_dia_atualizado.emit(0.0, duracao_dia_efetiva, horario_atual)
 	atualizar_hud()
@@ -371,9 +579,41 @@ func reiniciar_rodada_endless() -> void:
 func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 	if jogo_encerrado or em_pesadelo:
 		return
-	if tarefas_concluidas >= tarefas_totais:
+	if evento_madrugada_ativo or tarefas_concluidas >= tarefas_totais:
+		if _existem_portas_abertas():
+			var aviso_portas := "Feche todas as portas da casa antes de dormir!"
+			if label_tarefas:
+				label_tarefas.text = aviso_portas
+			status_temporario.emit(aviso_portas)
+			if DisplayServer.get_name() != "headless":
+				mostrar_pensamento("Deixei alguma porta aberta... Preciso fechar todas antes de dormir.", 3.2)
+			await get_tree().create_timer(3.0).timeout
+			atualizar_hud()
+			return
+
+		var era_madrugada := evento_madrugada_ativo
+		evento_madrugada_ativo = false
+		if radio and radio.has_method("parar_radio"):
+			radio.parar_radio()
 		print("Você dormiu em segurança...")
+		if era_madrugada:
+			if DisplayServer.get_name() != "headless":
+				var dia_madrugada: int = dia_atual
+				dias_sobrevividos += 1
+				var novo_rec_mad: bool = false
+				if _pode_persistir_save_endless():
+					var reg_mad: Dictionary = RegistroEndless.registrar_progresso_noite(dias_sobrevividos, tarefas_concluidas_rodada, caminho_save_endless)
+					novo_rec_mad = bool(reg_mad.get("novo_recorde", false))
+				noite_sobrevivida.emit(dia_madrugada, dias_sobrevividos, novo_rec_mad)
+				dia_atual += 1
+				_executar_transicao_fim_dia(dia_madrugada, false, "Amanhecendo — Dia %d..." % dia_atual)
+			else:
+				iniciar_novo_dia()
+			return
 		var dia_concluido: int = dia_atual
+		if dia_concluido == 1 and DisplayServer.get_name() != "headless":
+			_executar_transicao_fim_dia(dia_concluido, true)
+			return
 		dias_sobrevividos += 1
 		var novo_rec: bool = false
 		if _pode_persistir_save_endless():
@@ -381,8 +621,8 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 			novo_rec = bool(reg.get("novo_recorde", false))
 		noite_sobrevivida.emit(dia_concluido, dias_sobrevividos, novo_rec)
 		dia_atual += 1
-		if dia_concluido == 1 and DisplayServer.get_name() != "headless":
-			_executar_sequencia_pesadelo()
+		if DisplayServer.get_name() != "headless":
+			_executar_transicao_fim_dia(dia_concluido, false)
 		else:
 			iniciar_novo_dia()
 	else:
@@ -391,9 +631,70 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 		if label_tarefas:
 			label_tarefas.text = aviso
 		status_temporario.emit(aviso)
+		if DisplayServer.get_name() != "headless":
+			mostrar_pensamento("Ainda não terminei o trabalho do dia.", 3.0)
 		# Restaura texto normal após 3 segundos
 		await get_tree().create_timer(3.0).timeout
 		atualizar_hud()
+
+
+func _executar_transicao_fim_dia(dia_concluido: int, entrar_pesadelo: bool, texto_custom: String = "") -> void:
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		iniciar_novo_dia()
+		return
+
+	var layer := CanvasLayer.new()
+	layer.name = "TelaPretaTransicaoLayer"
+	layer.layer = 95
+	var rect := ColorRect.new()
+	rect.name = "TelaPretaTransicao"
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.color = Color(0.0, 0.0, 0.0, 0.0)
+	layer.add_child(rect)
+
+	var lbl := Label.new()
+	lbl.name = "LabelFimDia"
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	if not texto_custom.is_empty():
+		lbl.text = texto_custom
+	elif modo_apenas_dia_1 and dia_concluido == 1:
+		lbl.text = "Fim da Demo — Dia 1 Concluído."
+	else:
+		lbl.text = "Fim do Dia %d..." % dia_concluido
+	lbl.add_theme_font_size_override("font_size", 30)
+	lbl.add_theme_color_override("font_color", Color(0.9, 0.9, 0.92, 1.0))
+	lbl.modulate.a = 0.0
+	layer.add_child(lbl)
+	tree.root.add_child(layer)
+
+	var tw_in := tree.create_tween().set_parallel(true)
+	tw_in.tween_property(rect, "color:a", 1.0, 0.7)
+	tw_in.tween_property(lbl, "modulate:a", 1.0, 0.7)
+	await tw_in.finished
+
+	await tree.create_timer(2.5).timeout
+
+	if modo_apenas_dia_1 and dia_concluido == 1:
+		jogo_encerrado = true
+		return
+
+	if entrar_pesadelo:
+		if is_instance_valid(layer):
+			layer.queue_free()
+		_executar_sequencia_pesadelo()
+		return
+
+	iniciar_novo_dia()
+	var tw_out := tree.create_tween().set_parallel(true)
+	tw_out.tween_property(rect, "color:a", 0.0, 0.7)
+	tw_out.tween_property(lbl, "modulate:a", 0.0, 0.7)
+	await tw_out.finished
+	if is_instance_valid(layer):
+		layer.queue_free()
 
 
 func _executar_sequencia_pesadelo() -> void:
@@ -409,6 +710,9 @@ func _executar_sequencia_pesadelo() -> void:
 		return
 
 	em_pesadelo = true
+	if radio and radio.has_method("parar_radio"):
+		radio.parar_radio()
+	_fechar_interfaces_modais()
 	var proc_anterior := process_mode
 	process_mode = PROCESS_MODE_ALWAYS
 
@@ -442,6 +746,8 @@ func _executar_sequencia_pesadelo() -> void:
 	var cam_pesadelo := pesadelo_inst.find_child("Camera3D", true, false) as Camera3D
 	if cam_pesadelo != null:
 		cam_pesadelo.make_current()
+	if DisplayServer.get_name() != "headless":
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 	var tw_out := tree.create_tween()
 	tw_out.tween_property(fade_rect, "color:a", 0.0, 0.7)
@@ -455,6 +761,8 @@ func _executar_sequencia_pesadelo() -> void:
 	await tw_end.finished
 
 	if is_instance_valid(pesadelo_inst):
+		if pesadelo_inst.get_parent() != null:
+			pesadelo_inst.get_parent().remove_child(pesadelo_inst)
 		pesadelo_inst.queue_free()
 
 	if world_root != null and is_instance_valid(world_root):
@@ -469,7 +777,7 @@ func _executar_sequencia_pesadelo() -> void:
 
 	process_mode = proc_anterior
 	em_pesadelo = false
-	iniciar_novo_dia()
+	iniciar_evento_madrugada()
 
 	var tw_wake := tree.create_tween()
 	tw_wake.tween_property(fade_rect, "color:a", 0.0, 0.7)
