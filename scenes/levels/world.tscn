@@ -102,17 +102,7 @@ radio = NodePath("../Casa _final-col/radio/StaticBody3D")
 [node name="CharacterBody3D" type="CharacterBody3D" parent="." unique_id=1632349647 node_paths=PackedStringArray("reticula") groups=["player"]]
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 25.456417, 0.62, 7.1958256)
 script = ExtResource("1_fj7yv")
-velocidade_andar = null
-velocidade_correr = null
-forca_pulo = null
-gravidade = null
 reticula = NodePath("../Hud/ColorRect")
-sensibilidade_mouse = null
-balanco_ativo = null
-frequencia_andar = null
-frequencia_correr = null
-amplitude_vertical = null
-amplitude_horizontal = null
 
 [node name="Camera3D" type="Camera3D" parent="CharacterBody3D" unique_id=191087586]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, -0.5585556)
@@ -220,7 +210,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22.2, 0.8, 15.5)
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0.571, 12)
 
 [node name="paiol" parent="." unique_id=2143289440 instance=ExtResource("18_gs7m4")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.8142166, 0.43442667, 69.21681)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.8142166, 0.3227743, 69.21681)
 
 [node name="ConjuntoTabuas" parent="paiol" unique_id=111179883 instance=ExtResource("32_conjunto_tabuas")]
 transform = Transform3D(0.951057, 0, -0.309017, 0, 1, 0, 0.309017, 0, 0.951057, 1.05, 0.29, -0.35)
