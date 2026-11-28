@@ -67,6 +67,10 @@ func _ready() -> void:
 	_criar_painel_leitura()
 	_criar_tela_game_over()
 
+	if _legenda_radio != null:
+		_legenda_radio.hotbar_alvo = _barra
+		_legenda_radio.atualizar_posicionamento_hotbar()
+
 	if GameManager.instance:
 		GameManager.instance.tarefas_atualizadas.connect(_on_tarefas_atualizadas)
 		GameManager.instance.status_temporario.connect(_on_status_temporario)
@@ -95,7 +99,6 @@ func _ready() -> void:
 			and not GameManager.instance.jogo_encerrado
 		):
 			call_deferred("abrir_menu_medicamentos")
-
 	if player:
 		player.hotbar_alterada.connect(_sincronizar_hotbar)
 		player.hotbar_selecionada.connect(_ao_selecionar_slot)
@@ -221,6 +224,23 @@ func _criar_menu_medicamentos() -> void:
 	if menu_medicamentos.has_signal("escolha_feita") and not menu_medicamentos.escolha_feita.is_connected(_ao_finalizar_menu_medicamentos):
 		menu_medicamentos.escolha_feita.connect(_ao_finalizar_menu_medicamentos)
 	add_child(menu_medicamentos)
+	if not menu_medicamentos.visibility_changed.is_connected(_ao_alterar_visibilidade_menu_medicamentos):
+		menu_medicamentos.visibility_changed.connect(_ao_alterar_visibilidade_menu_medicamentos)
+
+
+func _ao_alterar_visibilidade_menu_medicamentos() -> void:
+	if menu_medicamentos != null and menu_medicamentos.visible:
+		if _barra:
+			_barra.hide()
+		if _temporizador:
+			_temporizador.stop()
+		if _legenda_radio:
+			_legenda_radio.visible = false
+	else:
+		if _legenda_radio:
+			_legenda_radio.visible = true
+			_legenda_radio.atualizar_posicionamento_hotbar()
+	_atualizar_prompt_interacao()
 
 
 func _ao_finalizar_menu_medicamentos(_opcao: int, _resultado: Dictionary) -> void:
@@ -326,6 +346,7 @@ func _criar_tela_game_over() -> void:
 		return
 	_tela_game_over = TELA_GAME_OVER.new()
 	_tela_game_over.name = "TelaGameOver"
+	_tela_game_over.z_index = 100
 	add_child(_tela_game_over)
 
 
@@ -506,7 +527,7 @@ func _atualizar_prompt_interacao() -> void:
 		_label_prompt_interacao.visible = false
 		return
 
-	if (painel_leitura != null and painel_leitura.visible) or (player != null and (player.esta_em_interacao_sequencia() or (player.has_method("esta_olhando_janela") and player.esta_olhando_janela()))):
+	if (menu_medicamentos != null and menu_medicamentos.visible) or (painel_leitura != null and painel_leitura.visible) or (player != null and (player.esta_em_interacao_sequencia() or (player.has_method("esta_olhando_janela") and player.esta_olhando_janela()))):
 		_label_prompt_interacao.visible = false
 		return
 
@@ -656,18 +677,36 @@ func _sincronizar_hotbar() -> void:
 		else:
 			(_slots[indice]["icone"] as TextureRect).texture = null
 	_atualizar_destaque()
+	if menu_medicamentos != null and menu_medicamentos.visible:
+		if _barra:
+			_barra.hide()
+		if _temporizador:
+			_temporizador.stop()
+		return
 	if _barra:
 		_barra.show()
 	if _temporizador:
 		_temporizador.start()
+	if _legenda_radio:
+		_legenda_radio.atualizar_posicionamento_hotbar()
 
 
 func _ao_selecionar_slot(indice: int) -> void:
 	if indice < 0 or indice >= Player.HOTBAR_SLOTS:
 		return
 	_atualizar_destaque()
-	_barra.show()
-	_temporizador.start()
+	if menu_medicamentos != null and menu_medicamentos.visible:
+		if _barra:
+			_barra.hide()
+		if _temporizador:
+			_temporizador.stop()
+		return
+	if _barra:
+		_barra.show()
+	if _temporizador:
+		_temporizador.start()
+	if _legenda_radio:
+		_legenda_radio.atualizar_posicionamento_hotbar()
 
 
 func _atualizar_destaque() -> void:
@@ -906,6 +945,7 @@ func _on_dia_iniciado(_dia: int) -> void:
 	_atualizar_indicador_lanterna()
 	if (
 		DisplayServer.get_name() != "headless"
+		and not _aguardando_banner_noite
 		and GameManager.instance != null
 		and not GameManager.instance.em_pesadelo
 		and not GameManager.instance.evento_madrugada_ativo
