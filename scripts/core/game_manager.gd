@@ -20,6 +20,7 @@ signal game_over_disparado(resumo: Dictionary)
 signal documento_lido_registrado(documento_id: StringName)
 signal pensamento_exibido(texto: String, duracao: float)
 signal tarefa_ativa_alterada(id_tarefa: String, indice: int, total: int)
+signal lanterna_liberada_ao_escurecer()
 
 enum ModoNoturno { NENHUM = 0, VIGILIA_DOMESTICA = 1, TAREFAS_PENDENTES = 2 }
 enum ModoJogo { ENDLESS = 0, HISTORIA = 1 }
@@ -83,6 +84,7 @@ var _tempo_sem_progresso: float = 0.0
 var _dica_inatividade_exibida: bool = false
 var evento_madrugada_ativo: bool = false
 var _pensamento_inicial_pendente: String = ""
+var _lanterna_liberada_neste_ciclo: bool = false
 var _radio_iniciado_no_dia: bool = false
 var _posicao_inicial_player: Vector3 = Vector3.ZERO
 var _tem_posicao_inicial_player: bool = false
@@ -185,6 +187,8 @@ func _ready() -> void:
 			_posicao_inicial_player = p.global_position
 			_tem_posicao_inicial_player = true
 	_conectar_sinais_radio()
+	if environment_noite != null and environment_noite.has_signal("horario_mudou") and not environment_noite.is_connected("horario_mudou", _ao_clima_mudar_horario):
+		environment_noite.connect("horario_mudou", _ao_clima_mudar_horario)
 	iniciar_novo_dia()
 
 
@@ -213,6 +217,29 @@ func _ao_radio_transmissao_finalizada() -> void:
 	if radio != null and radio.has_method("iniciar_musica_programacao"):
 		if not (radio.has_method("esta_tocando_musica_programacao") and radio.esta_tocando_musica_programacao()):
 			radio.iniciar_musica_programacao()
+
+
+func _ao_clima_mudar_horario(estado: int) -> void:
+	_processar_desbloqueio_lanterna_horario(estado)
+
+
+func _processar_desbloqueio_lanterna_horario(estado: int) -> void:
+	var jogador := get_tree().get_first_node_in_group("player") if get_tree() != null else null
+	if estado == 0:
+		_lanterna_liberada_neste_ciclo = false
+		if jogador != null and jogador.has_method("definir_lanterna_desbloqueada"):
+			jogador.definir_lanterna_desbloqueada(false)
+		return
+
+	if estado < 1 or jogo_encerrado or em_pesadelo or _lanterna_liberada_neste_ciclo:
+		return
+
+	_lanterna_liberada_neste_ciclo = true
+	if jogador != null and jogador.has_method("definir_lanterna_desbloqueada"):
+		jogador.definir_lanterna_desbloqueada(true, not evento_madrugada_ativo)
+	if not evento_madrugada_ativo:
+		lanterna_liberada_ao_escurecer.emit()
+		mostrar_pensamento("Está escurecendo, devo usar a lanterna.", 4.0)
 
 
 func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
@@ -386,6 +413,7 @@ func processar_tempo_dia(delta: float) -> void:
 		horario_atual = 1
 		if environment_noite and environment_noite.has_method("mudar_horario"):
 			environment_noite.mudar_horario(1, _obter_duracao_transicao_clima())
+		_processar_desbloqueio_lanterna_horario(1)
 		horario_alterado.emit(1)
 		tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
 
@@ -445,7 +473,8 @@ func iniciar_novo_dia() -> void:
 	tempo_dia_restante = maxf(60.0, duracao_dia_segundos * mult_dia_endless * (1.0 + mult_t))
 	duracao_dia_efetiva = tempo_dia_restante
 
-	# Reseta a iluminação para DIA
+	# Reseta a iluminação para DIA e bloqueia a lanterna enquanto estiver claro
+	_processar_desbloqueio_lanterna_horario(0)
 	if environment_noite and environment_noite.has_method("mudar_horario"):
 		environment_noite.mudar_horario(0) # 0 = DIA
 	horario_alterado.emit(0)
@@ -799,6 +828,7 @@ func concluir_tarefa(id_tarefa: String = "") -> void:
 			horario_atual = 1
 			if environment_noite and environment_noite.has_method("mudar_horario"):
 				environment_noite.mudar_horario(1, _obter_duracao_transicao_clima())
+			_processar_desbloqueio_lanterna_horario(1)
 			horario_alterado.emit(1)
 			tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
 
@@ -872,6 +902,7 @@ func iniciar_evento_madrugada() -> void:
 
 	if environment_noite and environment_noite.has_method("mudar_horario"):
 		environment_noite.mudar_horario(2, 0.0) # EstadoDia.NOITE
+	_processar_desbloqueio_lanterna_horario(2)
 	horario_alterado.emit(2)
 
 	var porta := _obter_porta_principal()
@@ -1025,6 +1056,7 @@ func iniciar_evento_terror() -> void:
 	var dur_noite := 1.5 if DisplayServer.get_name() != "headless" else 0.0
 	if environment_noite and environment_noite.has_method("mudar_horario"):
 		environment_noite.mudar_horario(2, dur_noite) # 2 = NOITE
+	_processar_desbloqueio_lanterna_horario(2)
 	horario_alterado.emit(2)
 	tempo_dia_atualizado.emit(0.0, duracao_dia_efetiva, horario_atual)
 	_atualizar_raio_localizador()

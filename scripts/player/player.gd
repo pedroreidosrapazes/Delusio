@@ -13,6 +13,7 @@ signal sequencia_interacao_tempo(restante: float, limite: float)
 signal sequencia_interacao_finalizada(sucesso: bool)
 signal som_emitido(posicao: Vector3, raio: float, tipo: String)
 signal lanterna_estado_alterado(acesa: bool)
+signal lanterna_desbloqueada_alterada(desbloqueada: bool)
 signal vigilia_janela_alterada(ativa: bool)
 
 const HOTBAR_SLOTS: int = 6
@@ -24,7 +25,7 @@ var indice_slot_selecionado: int:
 	get:
 		return _indice_slot_selecionado
 
-var _indice_slot_selecionado: int = 0
+var _indice_slot_selecionado: int = 1
 var _slots_hotbar: Array[Dictionary] = [
 	{"id": &"lanterna", "quantidade": 1},
 	{"id": &"", "quantidade": 0},
@@ -33,8 +34,10 @@ var _slots_hotbar: Array[Dictionary] = [
 	{"id": &"", "quantidade": 0},
 	{"id": &"", "quantidade": 0},
 ]
-var _lanterna_equipada: bool = true
-var _luz_lanterna_acesa: bool = true
+@export var lanterna_desbloqueada_inicialmente: bool = false
+var lanterna_desbloqueada: bool = false
+var _lanterna_equipada: bool = false
+var _luz_lanterna_acesa: bool = false
 
 @export_category("Movimentação")
 @export var velocidade_andar: float = 3.5
@@ -108,6 +111,15 @@ func _ready() -> void:
 	var pai_particulas: Node = lanterna if lanterna != null else camera
 	if pai_particulas != null:
 		pai_particulas.add_child(particulas_poeira_lanterna)
+
+	var em_pesadelo_gm: bool = GameManager.instance != null and GameManager.instance.em_pesadelo
+	var horario_escuro: bool = GameManager.instance != null and GameManager.instance.horario_atual >= 1
+	var iniciar_desbloqueada: bool = lanterna_desbloqueada_inicialmente or em_pesadelo_gm or horario_escuro
+	lanterna_desbloqueada = iniciar_desbloqueada
+	_indice_slot_selecionado = 0 if iniciar_desbloqueada else 1
+	_lanterna_equipada = iniciar_desbloqueada
+	_luz_lanterna_acesa = iniciar_desbloqueada and (em_pesadelo_gm or lanterna_desbloqueada_inicialmente)
+
 	_atualizar_aparencia_lanterna()
 	call_deferred("_conectar_sinais_monstros_lanterna")
 
@@ -331,9 +343,46 @@ func _unhandled_input(event: InputEvent) -> void:
 			break
 
 
-func alternar_lanterna() -> void:
-	if not _lanterna_equipada:
+func definir_lanterna_desbloqueada(desbloqueada: bool, selecionar_automaticamente: bool = false) -> void:
+	if lanterna_desbloqueada == desbloqueada:
+		if not desbloqueada:
+			_lanterna_equipada = false
+			_luz_lanterna_acesa = false
+			if _indice_slot_selecionado == 0:
+				_indice_slot_selecionado = 1
+			_atualizar_aparencia_lanterna()
 		return
+
+	lanterna_desbloqueada = desbloqueada
+	if not lanterna_desbloqueada:
+		_lanterna_equipada = false
+		_luz_lanterna_acesa = false
+		if _indice_slot_selecionado == 0:
+			_indice_slot_selecionado = 1
+			hotbar_selecionada.emit(_indice_slot_selecionado)
+		_atualizar_aparencia_lanterna()
+		lanterna_estado_alterado.emit(false)
+		lanterna_desbloqueada_alterada.emit(false)
+		hotbar_alterada.emit()
+		return
+
+	lanterna_desbloqueada_alterada.emit(true)
+	if selecionar_automaticamente:
+		_luz_lanterna_acesa = false
+		selecionar_slot(0)
+	else:
+		_atualizar_aparencia_lanterna()
+	hotbar_alterada.emit()
+
+
+func alternar_lanterna() -> void:
+	if not lanterna_desbloqueada:
+		return
+	if not _lanterna_equipada:
+		if _slots_hotbar[0]["id"] == &"lanterna":
+			selecionar_slot(0)
+		else:
+			return
 	if _luz_lanterna_acesa and _deve_bloquear_desligar_lanterna_zona():
 		if is_inside_tree():
 			BancoAudioDelusio.tocar_2d(self, &"lanterna_bloqueada", -4.0, 0.03)
@@ -349,7 +398,7 @@ func alternar_lanterna() -> void:
 
 
 func esta_com_lanterna_acesa() -> bool:
-	return _lanterna_equipada and _luz_lanterna_acesa
+	return lanterna_desbloqueada and _lanterna_equipada and _luz_lanterna_acesa
 
 
 func esta_na_zona_breu() -> bool:
@@ -466,9 +515,11 @@ func obter_slot(indice: int) -> Dictionary:
 func selecionar_slot(indice: int) -> void:
 	if indice < 0 or indice >= HOTBAR_SLOTS:
 		return
+	if _slots_hotbar[indice]["id"] == &"lanterna" and not lanterna_desbloqueada:
+		return
 	var trocou := _indice_slot_selecionado != indice
 	_indice_slot_selecionado = indice
-	_lanterna_equipada = _slots_hotbar[indice]["id"] == &"lanterna"
+	_lanterna_equipada = lanterna_desbloqueada and (_slots_hotbar[indice]["id"] == &"lanterna")
 	_atualizar_aparencia_lanterna()
 	_atualizar_aparencia_foice()
 	_atualizar_aparencia_machado()
@@ -584,9 +635,12 @@ func _aplicar_configuracao_lanterna() -> void:
 
 
 func _atualizar_aparencia_lanterna() -> void:
+	if not lanterna_desbloqueada:
+		_lanterna_equipada = false
+		_luz_lanterna_acesa = false
 	if lanterna:
-		lanterna.visible = _lanterna_equipada
-	var acesa := _lanterna_equipada and _luz_lanterna_acesa
+		lanterna.visible = lanterna_desbloqueada and _lanterna_equipada
+	var acesa := lanterna_desbloqueada and _lanterna_equipada and _luz_lanterna_acesa
 	if luz_lanterna:
 		luz_lanterna.visible = acesa
 		if luz_lanterna.visible:

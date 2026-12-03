@@ -29,6 +29,10 @@ var _viewport_icone_foice: SubViewport
 var _viewport_icone_machado: SubViewport
 var _estilo_normal: StyleBoxFlat
 var _estilo_selecionado: StyleBoxFlat
+var _estilo_destaque_lanterna: StyleBoxFlat
+var _destaque_lanterna_ativo: bool = false
+var _tween_pulso_lanterna: Tween = null
+var _timer_pulso_lanterna: Timer = null
 
 var _painel_sequencia: PainelSequenciaInteracao
 var _painel_lista_tarefas: PainelListaTarefas
@@ -93,6 +97,8 @@ func _ready() -> void:
 			GameManager.instance.game_over_disparado.connect(_ao_game_over)
 		if GameManager.instance.has_signal("pensamento_exibido"):
 			GameManager.instance.pensamento_exibido.connect(mostrar_pensamento)
+		if GameManager.instance.has_signal("lanterna_liberada_ao_escurecer"):
+			GameManager.instance.lanterna_liberada_ao_escurecer.connect(_ao_lanterna_liberada_ao_escurecer)
 		if _filtro_delusio:
 			_filtro_delusio.definir_estado_horario(GameManager.instance.horario_atual, true)
 		if GameManager.instance.em_pesadelo:
@@ -114,7 +120,9 @@ func _ready() -> void:
 		player.sequencia_interacao_tempo.connect(_ao_sequencia_tempo)
 		player.sequencia_interacao_finalizada.connect(_ao_sequencia_finalizada)
 		if player.has_signal("lanterna_estado_alterado"):
-			player.lanterna_estado_alterado.connect(func(_acesa: bool): _atualizar_indicador_lanterna())
+			player.lanterna_estado_alterado.connect(_ao_lanterna_estado_alterado)
+		if player.has_signal("lanterna_desbloqueada_alterada"):
+			player.lanterna_desbloqueada_alterada.connect(_ao_lanterna_desbloqueada_alterada)
 		if player.has_signal("vigilia_janela_alterada"):
 			player.vigilia_janela_alterada.connect(func(_ativa: bool): _atualizar_indicador_lanterna(); _atualizar_prompt_interacao())
 		_sincronizar_hotbar()
@@ -418,17 +426,25 @@ func _atualizar_label_timer_dia() -> void:
 func _atualizar_indicador_lanterna() -> void:
 	if _label_estado_lanterna == null or player == null:
 		return
-	var texto := "[F] Lanterna: Acesa" if player.esta_com_lanterna_acesa() else "[F] Lanterna: Apagada"
+	var partes: Array[String] = []
+	var acesa := player.esta_com_lanterna_acesa()
+	if player.lanterna_desbloqueada:
+		partes.append("[F] Lanterna: Acesa" if acesa else "[F] Lanterna: Apagada")
 	if player.has_method("esta_olhando_janela") and player.esta_olhando_janela():
-		texto += "   |   [E] Sair da Janela"
+		partes.append("[E] Sair da Janela")
 	elif player.esta_escondido():
-		texto += "   |   [E] Sair do Esconderijo"
+		partes.append("[E] Sair do Esconderijo")
 	if GameManager.instance != null and GameManager.instance.has_method("possui_protecao_captura_ativa") and GameManager.instance.possui_protecao_captura_ativa():
-		texto += "   |   Pílula: 2ª Chance"
-	_label_estado_lanterna.text = texto
+		partes.append("Pílula: 2ª Chance")
+	if partes.is_empty():
+		_label_estado_lanterna.text = ""
+		_label_estado_lanterna.visible = false
+		return
+	_label_estado_lanterna.visible = true
+	_label_estado_lanterna.text = "   |   ".join(partes)
 	_label_estado_lanterna.add_theme_color_override(
 		"font_color",
-		TemaSurvivalHorror.COR_STATUS_AMBAR if player.esta_com_lanterna_acesa() else TemaSurvivalHorror.COR_TEXTO_APAGADO
+		TemaSurvivalHorror.COR_STATUS_AMBAR if acesa else TemaSurvivalHorror.COR_TEXTO_APAGADO
 	)
 
 
@@ -700,10 +716,12 @@ func _criar_hotbar() -> void:
 
 	_estilo_normal = _criar_estilo_slot(false)
 	_estilo_selecionado = _criar_estilo_slot(true)
+	_estilo_destaque_lanterna = _criar_estilo_destaque_lanterna()
 	for indice in Player.HOTBAR_SLOTS:
 		var painel := PanelContainer.new()
 		painel.name = "Slot%d" % (indice + 1)
 		painel.custom_minimum_size = Vector2(56.0, 56.0)
+		painel.pivot_offset = Vector2(28.0, 28.0)
 		painel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		painel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		painel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -765,7 +783,29 @@ func _criar_hotbar() -> void:
 		quantidade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		quantidade.add_theme_font_size_override("font_size", 10)
 		conteudo.add_child(quantidade)
-		_slots.append({"painel": painel, "icone": icone, "nome": nome_item, "quantidade": quantidade})
+
+		var badge_f := Label.new()
+		badge_f.name = "BadgeTeclaF"
+		badge_f.text = "[F]"
+		badge_f.anchor_left = 0.0
+		badge_f.anchor_right = 1.0
+		badge_f.anchor_top = 1.0
+		badge_f.anchor_bottom = 1.0
+		badge_f.offset_left = 2.0
+		badge_f.offset_right = -2.0
+		badge_f.offset_top = -14.0
+		badge_f.offset_bottom = 0.0
+		badge_f.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge_f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge_f.add_theme_font_size_override("font_size", 10)
+		badge_f.add_theme_color_override("font_color", Color(1.0, 0.90, 0.45, 0.98))
+		badge_f.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+		badge_f.add_theme_constant_override("shadow_offset_x", 1)
+		badge_f.add_theme_constant_override("shadow_offset_y", 1)
+		badge_f.visible = false
+		conteudo.add_child(badge_f)
+
+		_slots.append({"painel": painel, "icone": icone, "nome": nome_item, "quantidade": quantidade, "badge_f": badge_f})
 
 	_temporizador = Timer.new()
 	_temporizador.name = "HotbarHideTimer"
@@ -774,33 +814,57 @@ func _criar_hotbar() -> void:
 	_temporizador.timeout.connect(_ocultar_hotbar)
 	add_child(_temporizador)
 
+	_timer_pulso_lanterna = Timer.new()
+	_timer_pulso_lanterna.name = "TimerDestaqueLanterna"
+	_timer_pulso_lanterna.one_shot = true
+	_timer_pulso_lanterna.wait_time = 3.2
+	_timer_pulso_lanterna.timeout.connect(encerrar_destaque_lanterna_liberada)
+	add_child(_timer_pulso_lanterna)
+
 
 func _sincronizar_hotbar() -> void:
 	if not player:
 		return
 	for indice in Player.HOTBAR_SLOTS:
+		var painel: PanelContainer = _slots[indice]["painel"]
 		var item: Dictionary = player.obter_slot(indice)
 		var id: StringName = item.get("id", &"")
 		var quantidade: int = item.get("quantidade", 0)
 		var rotulo: Label = _slots[indice]["quantidade"]
-		rotulo.text = str(quantidade) if quantidade > 0 else ""
 		var nome_item: Label = _slots[indice]["nome"]
+		var icone_rect: TextureRect = _slots[indice]["icone"] as TextureRect
+		var badge_f: Label = _slots[indice]["badge_f"] as Label
+
+		var ocultar_lanterna := (id == &"lanterna") and (not player.lanterna_desbloqueada)
+		painel.visible = not ocultar_lanterna
+		if ocultar_lanterna:
+			rotulo.text = ""
+			nome_item.text = ""
+			nome_item.tooltip_text = ""
+			icone_rect.texture = null
+			if badge_f != null:
+				badge_f.visible = false
+			continue
+
+		rotulo.text = str(quantidade) if quantidade > 0 else ""
 		nome_item.text = _nome_item_legivel(id) if id != &"lanterna" else ""
 		nome_item.tooltip_text = str(id)
+		if badge_f != null:
+			badge_f.visible = (id == &"lanterna") and player.lanterna_desbloqueada
 		if id == &"lanterna":
 			_preparar_icone_lanterna()
-			(_slots[indice]["icone"] as TextureRect).texture = _viewport_icone.get_texture()
+			icone_rect.texture = _viewport_icone.get_texture()
 		elif id == &"silver_tape":
 			_preparar_icone_silver_tape()
-			(_slots[indice]["icone"] as TextureRect).texture = _viewport_icone_silver_tape.get_texture()
+			icone_rect.texture = _viewport_icone_silver_tape.get_texture()
 		elif id == &"foice":
 			_preparar_icone_foice()
-			(_slots[indice]["icone"] as TextureRect).texture = _viewport_icone_foice.get_texture()
+			icone_rect.texture = _viewport_icone_foice.get_texture()
 		elif id == &"machado":
 			_preparar_icone_machado()
-			(_slots[indice]["icone"] as TextureRect).texture = _viewport_icone_machado.get_texture()
+			icone_rect.texture = _viewport_icone_machado.get_texture()
 		else:
-			(_slots[indice]["icone"] as TextureRect).texture = null
+			icone_rect.texture = null
 	_atualizar_destaque()
 	if menu_medicamentos != null and menu_medicamentos.visible:
 		if _barra:
@@ -811,9 +875,72 @@ func _sincronizar_hotbar() -> void:
 	if _barra:
 		_barra.show()
 	if _temporizador:
+		_temporizador.wait_time = 3.5 if _destaque_lanterna_ativo else 3.0
 		_temporizador.start()
 	if _legenda_radio:
 		_legenda_radio.atualizar_posicionamento_hotbar()
+
+
+func _ao_lanterna_estado_alterado(acesa: bool) -> void:
+	_atualizar_indicador_lanterna()
+	if acesa and _destaque_lanterna_ativo:
+		encerrar_destaque_lanterna_liberada()
+
+
+func _ao_lanterna_desbloqueada_alterada(desbloqueada: bool) -> void:
+	if not desbloqueada:
+		encerrar_destaque_lanterna_liberada()
+	_sincronizar_hotbar()
+	_atualizar_indicador_lanterna()
+
+
+func _ao_lanterna_liberada_ao_escurecer() -> void:
+	ativar_destaque_lanterna_liberada()
+
+
+func ativar_destaque_lanterna_liberada() -> void:
+	if _slots.is_empty():
+		return
+	_destaque_lanterna_ativo = true
+	_sincronizar_hotbar()
+	_atualizar_indicador_lanterna()
+	if _barra:
+		_barra.show()
+	if _temporizador:
+		_temporizador.wait_time = 3.5
+		_temporizador.start()
+
+	var painel_lanterna: PanelContainer = _slots[0]["painel"]
+	painel_lanterna.visible = true
+	painel_lanterna.pivot_offset = painel_lanterna.size * 0.5
+	painel_lanterna.add_theme_stylebox_override("panel", _estilo_destaque_lanterna)
+
+	if _tween_pulso_lanterna != null and _tween_pulso_lanterna.is_valid():
+		_tween_pulso_lanterna.kill()
+	if DisplayServer.get_name() != "headless":
+		_tween_pulso_lanterna = create_tween().set_loops()
+		_tween_pulso_lanterna.tween_property(painel_lanterna, "scale", Vector2(1.13, 1.13), 0.38).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_tween_pulso_lanterna.parallel().tween_property(painel_lanterna, "modulate", Color(1.25, 1.15, 0.85, 1.0), 0.38)
+		_tween_pulso_lanterna.tween_property(painel_lanterna, "scale", Vector2.ONE, 0.38).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		_tween_pulso_lanterna.parallel().tween_property(painel_lanterna, "modulate", Color.WHITE, 0.38)
+
+	if _timer_pulso_lanterna != null:
+		_timer_pulso_lanterna.stop()
+		_timer_pulso_lanterna.start()
+
+
+func encerrar_destaque_lanterna_liberada() -> void:
+	_destaque_lanterna_ativo = false
+	if _timer_pulso_lanterna != null:
+		_timer_pulso_lanterna.stop()
+	if _tween_pulso_lanterna != null and _tween_pulso_lanterna.is_valid():
+		_tween_pulso_lanterna.kill()
+		_tween_pulso_lanterna = null
+	if not _slots.is_empty():
+		var painel_lanterna: PanelContainer = _slots[0]["painel"]
+		painel_lanterna.scale = Vector2.ONE
+		painel_lanterna.modulate = Color.WHITE
+	_atualizar_destaque()
 
 
 func _ao_selecionar_slot(indice: int) -> void:
@@ -837,7 +964,23 @@ func _ao_selecionar_slot(indice: int) -> void:
 func _atualizar_destaque() -> void:
 	for indice in Player.HOTBAR_SLOTS:
 		var painel: PanelContainer = _slots[indice]["painel"]
-		painel.add_theme_stylebox_override("panel", _estilo_selecionado if indice == player.indice_slot_selecionado else _estilo_normal)
+		if indice == 0 and _destaque_lanterna_ativo and player != null and player.lanterna_desbloqueada:
+			painel.add_theme_stylebox_override("panel", _estilo_destaque_lanterna)
+		else:
+			painel.add_theme_stylebox_override("panel", _estilo_selecionado if indice == player.indice_slot_selecionado else _estilo_normal)
+
+
+func _criar_estilo_destaque_lanterna() -> StyleBoxFlat:
+	var estilo := StyleBoxFlat.new()
+	estilo.bg_color = Color(0.20, 0.14, 0.04, 0.92)
+	estilo.set_border_width_all(3)
+	estilo.border_color = Color(1.0, 0.90, 0.48, 1.0)
+	estilo.set_corner_radius_all(4)
+	estilo.content_margin_left = 2.0
+	estilo.content_margin_right = 2.0
+	estilo.content_margin_top = 2.0
+	estilo.content_margin_bottom = 2.0
+	return estilo
 
 
 func _criar_estilo_slot(selecionado: bool) -> StyleBoxFlat:
