@@ -14,7 +14,6 @@ signal programacao_musical_iniciada()
 signal programacao_musical_encerrada()
 
 const CAMINHO_MUSICA_DIA: String = "res://assets/audio/musicaDia.wav"
-const BUS_RADIO: StringName = &"Radio"
 
 enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAUSA_REPETICAO = 3, SINTONIZANDO = 4 }
 
@@ -97,7 +96,6 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 @export_range(-24.0, 6.0, 0.5) var volume_musica_programacao_db: float = -2.0
 @export_range(5.0, 40.0, 1.0) var unit_size_musica_programacao: float = 20.0
 @export_range(0.0, 4.0, 0.1) var duracao_fade_parada_musica: float = 2.0
-@export var ativar_chiado_sutil_musica: bool = true
 
 @export_category("Fallback de Áudio Longo (Opcional)")
 @export var audios_dias: Array[AudioStream] = []
@@ -128,7 +126,6 @@ var _modo_programacao_musical: bool = false
 var _encerrando_musica: bool = false
 var _programacao_ja_iniciada_hoje: bool = false
 var _tween_fade_musica: Tween = null
-var _static_player: AudioStreamPlayer3D = null
 var _luz_indicadora: OmniLight3D = null
 var _particulas_som: CPUParticles3D = null
 var _tempo_pulso_visual: float = 0.0
@@ -157,9 +154,6 @@ func _exit_tree() -> void:
 	if audio_player != null:
 		audio_player.stop()
 		audio_player.stream = null
-	if _static_player != null:
-		_static_player.stop()
-		_static_player.stream = null
 	sons_jornal.clear()
 	audios_dias.clear()
 
@@ -173,39 +167,9 @@ func inicializar_radio() -> void:
 	add_to_group("radio")
 	set_process(true)
 	prompt_interacao = "Desligar Rádio"
-	_garantir_bus_radio()
 	_garantir_audio_player()
-	_garantir_chiado_sutil()
 	_garantir_feedback_visual_radio()
 	_garantir_sons_jornal_fallback()
-
-
-func _garantir_bus_radio() -> StringName:
-	var idx := AudioServer.get_bus_index(BUS_RADIO)
-	if idx == -1:
-		idx = AudioServer.bus_count
-		AudioServer.add_bus(idx)
-		AudioServer.set_bus_name(idx, String(BUS_RADIO))
-		AudioServer.set_bus_send(idx, String(BancoAudioDelusio.resolver_bus(&"SFX")))
-		AudioServer.set_bus_volume_db(idx, 0.0)
-
-		var hpf := AudioEffectHighPassFilter.new()
-		hpf.cutoff_hz = 320.0
-		hpf.resonance = 0.7
-		AudioServer.add_bus_effect(idx, hpf, 0)
-
-		var lpf := AudioEffectLowPassFilter.new()
-		lpf.cutoff_hz = 3400.0
-		lpf.resonance = 0.75
-		AudioServer.add_bus_effect(idx, lpf, 1)
-
-		var dist := AudioEffectDistortion.new()
-		dist.mode = AudioEffectDistortion.MODE_OVERDRIVE
-		dist.pre_gain = 1.5
-		dist.drive = 0.18
-		dist.post_gain = -2.0
-		AudioServer.add_bus_effect(idx, dist, 2)
-	return BUS_RADIO
 
 
 func _garantir_audio_player() -> void:
@@ -215,7 +179,7 @@ func _garantir_audio_player() -> void:
 		audio_player = get_node_or_null("AudioStreamPlayer3D") as AudioStreamPlayer3D
 	if audio_player == null:
 		for filho in get_children():
-			if filho is AudioStreamPlayer3D and filho != _static_player:
+			if filho is AudioStreamPlayer3D:
 				audio_player = filho
 				break
 
@@ -253,50 +217,6 @@ func _restaurar_configuracao_audio_padrao() -> void:
 	audio_player.max_db = _max_db_padrao
 	audio_player.volume_db = _volume_base_db
 	audio_player.pitch_scale = 1.0
-
-
-func _garantir_chiado_sutil() -> void:
-	if _static_player != null and is_instance_valid(_static_player):
-		return
-	_static_player = get_node_or_null("RadioStaticPlayer") as AudioStreamPlayer3D
-	if _static_player == null:
-		_static_player = AudioStreamPlayer3D.new()
-		_static_player.name = "RadioStaticPlayer"
-		_static_player.bus = _garantir_bus_radio()
-		_static_player.max_distance = 0.0
-		_static_player.unit_size = 16.0
-		_static_player.volume_db = -28.0
-		_static_player.stream = _criar_stream_chiado_radio()
-		add_child(_static_player)
-
-
-func _criar_stream_chiado_radio() -> AudioStreamWAV:
-	var mix_rate := 16000
-	var duracao_s := 1.2
-	var total_samples := int(float(mix_rate) * duracao_s)
-	var dados := PackedByteArray()
-	dados.resize(total_samples * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1974
-	var filtro := 0.0
-	for i in range(total_samples):
-		var branco := rng.randf_range(-1.0, 1.0)
-		filtro = lerpf(filtro, branco, 0.25)
-		var estalo := rng.randf_range(-0.35, 0.35) if rng.randf() < 0.0025 else 0.0
-		var amostra := clampf((filtro * 0.45 + estalo) * 0.35, -1.0, 1.0)
-		var s16 := int(clampi(roundi(amostra * 32767.0), -32768, 32767))
-		dados[i * 2] = s16 & 0xFF
-		dados[i * 2 + 1] = (s16 >> 8) & 0xFF
-
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = mix_rate
-	wav.stereo = false
-	wav.data = dados
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_begin = 0
-	wav.loop_end = total_samples
-	return wav
 
 
 func _garantir_feedback_visual_radio() -> void:
@@ -464,7 +384,6 @@ func iniciar_musica_programacao() -> void:
 		return
 
 	_interromper_transmissao_interna(false)
-	_garantir_bus_radio()
 
 	if musica_programacao == null and ResourceLoader.exists(CAMINHO_MUSICA_DIA):
 		musica_programacao = load(CAMINHO_MUSICA_DIA) as AudioStream
@@ -484,27 +403,22 @@ func iniciar_musica_programacao() -> void:
 	interacao_ativa = true
 	prompt_interacao = "Desligar Rádio (Tocando programação musical)"
 
-	audio_player.bus = BUS_RADIO
+	# Toca a faixa limpa (sem bus/filtros/EQ extras, pois musicaDia já possui efeito de rádio)
+	audio_player.bus = BancoAudioDelusio.resolver_bus(&"SFX")
 	audio_player.max_distance = 0.0
 	audio_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	audio_player.unit_size = unit_size_musica_programacao
-	audio_player.attenuation_filter_cutoff_hz = 2800.0
-	audio_player.attenuation_filter_db = -14.0
+	audio_player.attenuation_filter_cutoff_hz = 20500.0
+	audio_player.attenuation_filter_db = 0.0
 	audio_player.max_db = 3.0
 	audio_player.pitch_scale = 1.0
 	audio_player.volume_db = volume_musica_programacao_db
 	audio_player.stream = musica_programacao
 	audio_player.play()
 
-	if _static_player != null and is_instance_valid(_static_player):
-		_static_player.bus = BUS_RADIO
-		_static_player.volume_db = -28.0
-		if ativar_chiado_sutil_musica and _static_player.stream != null:
-			_static_player.play()
-
 	_atualizar_feedback_visual_radio()
 	programacao_musical_iniciada.emit()
-	print("Rádio: Programação musical do dia iniciada (alcance global na fazenda).")
+	print("Rádio: Programação musical limpa iniciada (alcance global na fazenda).")
 
 
 func parar_musica_programacao_suave(duracao: float = -1.0) -> void:
@@ -520,12 +434,10 @@ func parar_musica_programacao_suave(duracao: float = -1.0) -> void:
 	if _tween_fade_musica != null and _tween_fade_musica.is_valid():
 		_tween_fade_musica.kill()
 
-	_tween_fade_musica = create_tween().set_parallel(true)
+	_tween_fade_musica = create_tween()
 	if audio_player != null and audio_player.playing:
 		_tween_fade_musica.tween_property(audio_player, "volume_db", -48.0, tempo_fade).set_trans(Tween.TRANS_SINE)
-	if _static_player != null and is_instance_valid(_static_player) and _static_player.playing:
-		_tween_fade_musica.tween_property(_static_player, "volume_db", -52.0, tempo_fade).set_trans(Tween.TRANS_SINE)
-	_tween_fade_musica.chain().tween_callback(func() -> void:
+	_tween_fade_musica.tween_callback(func() -> void:
 		_encerrar_musica_programacao_imediato(true)
 	)
 
@@ -540,8 +452,6 @@ func _encerrar_musica_programacao_imediato(tocar_estalo: bool) -> void:
 	if audio_player != null and estava_tocando:
 		audio_player.stop()
 		audio_player.stream = null
-	if _static_player != null and is_instance_valid(_static_player):
-		_static_player.stop()
 
 	_restaurar_configuracao_audio_padrao()
 	if estava_tocando:

@@ -32,7 +32,7 @@ adjustment_saturation = 0.85
 [node name="Pesadelo" type="Node3D" unique_id=1671583667]
 
 [node name="PesadeloCenario" parent="." unique_id=90867860 instance=ExtResource("1_pesadelo")]
-transform = Transform3D(0.76, 0, 0, 0, 0.76, 0, 0, 0, 0.76, 0, 0, 0)
+transform = Transform3D(0.76, 0, 0, 0, 0.76, 0, 0, 0, 0.76, -0.16596985, 0, -0.3236618)
 
 [node name="ChaoColisao" type="StaticBody3D" parent="." unique_id=877891046]
 

@@ -2,7 +2,8 @@ class_name MonstroPesadelo
 extends CharacterBody3D
 
 ## Monstro do Pesadelo do Dia 1 (utiliza o modelo 3D real RIG-Monstro e animações unificadas).
-## Permanece completamente oculto e desativado durante todo o pesadelo, surgindo apenas no jumpscare final.
+## Permanece completamente oculto e desativado durante todo o pesadelo, surgindo apenas no jumpscare final
+## alinhado frontalmente à Camera3D e com áudio pré-carregado em sincronia exata.
 
 signal jumpscare_concluido()
 
@@ -11,16 +12,17 @@ const SOM_JUMPSCARE_PADRAO: AudioStream = preload(CAMINHO_SOM_JUMPSCARE)
 
 @export_category("Modelo 3D e Captura")
 @export var nome_animacao_captura: StringName = &"atacar_garras"
-@export var escala_modelo_3d: float = 0.28
+@export var escala_modelo_3d: float = 0.20
 @export var offset_rotacao_y_modelo_graus: float = 180.0
 
 @export_category("Jumpscare e Enquadramento")
-@export_range(0.5, 2.5, 0.05) var distancia_enquadramento_jumpscare: float = 1.0
-@export var offset_altura_jumpscare: float = -0.15
+@export var offset_jumpscare: Vector3 = Vector3(0.0, -1.35, -0.95)
+@export_range(-180.0, 180.0, 1.0) var rotacao_extra_y_graus: float = 0.0
 @export_range(0.5, 5.0, 0.1) var velocidade_animacao_jumpscare: float = 2.0
-@export_range(0.4, 3.0, 0.05) var duracao_maxima_jumpscare: float = 0.85
+@export_range(0.4, 3.0, 0.05) var duracao_maxima_jumpscare: float = 0.9
 @export_range(0.01, 0.25, 0.005) var intensidade_camera_shake: float = 0.085
 @export var som_jumpscare: AudioStream = SOM_JUMPSCARE_PADRAO
+@export_range(0.0, 2.0, 0.01) var ponto_inicio_som: float = 0.54
 
 var modelo_pivot: Node3D = null
 var anim_player: AnimationPlayer = null
@@ -67,8 +69,8 @@ func _definir_visibilidade_filhos(no: Node, visivel: bool) -> void:
 
 
 func _garantir_estrutura() -> void:
-	if som_jumpscare == null and ResourceLoader.exists(CAMINHO_SOM_JUMPSCARE):
-		som_jumpscare = load(CAMINHO_SOM_JUMPSCARE) as AudioStream
+	if som_jumpscare == null:
+		som_jumpscare = SOM_JUMPSCARE_PADRAO
 
 	if get_node_or_null("CollisionShape3D") == null:
 		var col := CollisionShape3D.new()
@@ -98,7 +100,7 @@ func _garantir_estrutura() -> void:
 	if luz_jumpscare == null:
 		luz_jumpscare = OmniLight3D.new()
 		luz_jumpscare.name = "LuzJumpscare"
-		luz_jumpscare.position = Vector3(0.0, 1.95, -0.75)
+		luz_jumpscare.position = Vector3(0.0, 1.70, -0.55)
 		luz_jumpscare.light_color = Color(1.0, 0.84, 0.72, 1.0)
 		luz_jumpscare.light_energy = 2.8
 		luz_jumpscare.omni_range = 4.5
@@ -107,6 +109,7 @@ func _garantir_estrutura() -> void:
 		luz_jumpscare.visible = false
 		add_child(luz_jumpscare)
 
+	# AudioStreamPlayer 2D pré-carregado no _ready() para eliminar atraso de I/O e atenuação
 	audio_jumpscare = get_node_or_null("AudioJumpscare") as AudioStreamPlayer
 	if audio_jumpscare == null:
 		audio_jumpscare = AudioStreamPlayer.new()
@@ -114,6 +117,8 @@ func _garantir_estrutura() -> void:
 		audio_jumpscare.bus = BancoAudioDelusio.resolver_bus(&"SFX")
 		audio_jumpscare.volume_db = 4.0
 		add_child(audio_jumpscare)
+	if audio_jumpscare.stream != som_jumpscare and som_jumpscare != null:
+		audio_jumpscare.stream = som_jumpscare
 
 	if not _em_jumpscare:
 		visible = false
@@ -130,11 +135,7 @@ func executar_jumpscare(alvo_player: Player, hud_alvo: HUD = null) -> void:
 	if alvo_player != null and is_instance_valid(alvo_player):
 		alvo_player.definir_controle_travado(true)
 
-	# Revela o monstro e seus filhos visuais apenas no instante exato do susto
-	_definir_visibilidade_filhos(self, true)
-	visible = true
-
-	# Enquadramento frontal imediato na câmera do jogador
+	# Alinhamento perfeito na frente da Camera3D usando vetor frontal horizontal (-Z)
 	var cam: Camera3D = alvo_player.camera if (alvo_player != null and is_instance_valid(alvo_player)) else null
 	var h_off_orig := 0.0
 	var v_off_orig := 0.0
@@ -149,53 +150,59 @@ func executar_jumpscare(alvo_player: Player, hud_alvo: HUD = null) -> void:
 			frente = Vector3(-alvo_player.global_transform.basis.z.x, 0.0, -alvo_player.global_transform.basis.z.z)
 		frente = frente.normalized()
 
-		var base_y := (alvo_player.global_position.y if alvo_player != null else cam.global_position.y - 1.7) + offset_altura_jumpscare
-		var pos_jumpscare := Vector3(cam.global_position.x, base_y, cam.global_position.z) + frente * distancia_enquadramento_jumpscare
-		global_position = pos_jumpscare
+		var direita := Vector3(cam.global_transform.basis.x.x, 0.0, cam.global_transform.basis.x.z)
+		if direita.length_squared() < 0.001:
+			direita = Vector3(frente.z, 0.0, -frente.x)
+		direita = direita.normalized()
+
+		# Eixo +Z da câmera aponta para trás (-frente), mantendo offset_jumpscare.z negativo à frente
+		var eixo_z_cam := -frente
+		global_position = cam.global_position \
+			+ direita * offset_jumpscare.x \
+			+ Vector3.UP * offset_jumpscare.y \
+			+ eixo_z_cam * offset_jumpscare.z
 
 		var pos_olhar := Vector3(cam.global_position.x, global_position.y, cam.global_position.z)
 		if global_position.distance_to(pos_olhar) > 0.01:
 			look_at(pos_olhar, Vector3.UP)
+		rotation_degrees.y += rotacao_extra_y_graus
 
-		# Enquadra rosto e garras bem próximos na tela
-		cam.rotation.x = 0.08
-		cam.fov = 60.0
+		# Enquadra rosto e garras perfeitamente centralizados no campo de visão
+		cam.rotation.x = 0.04
+		cam.fov = 64.0
 
 	if luz_jumpscare != null:
 		luz_jumpscare.visible = true
 
-	# Áudio de jumpscare da pasta de áudio via AudioStreamPlayer (sem atenuação 3D)
-	if audio_jumpscare != null:
-		var stream_js: AudioStream = som_jumpscare
-		if stream_js == null and ResourceLoader.exists(CAMINHO_SOM_JUMPSCARE):
-			stream_js = load(CAMINHO_SOM_JUMPSCARE) as AudioStream
-		if stream_js == null:
-			stream_js = _criar_som_jumpscare_fallback()
-		audio_jumpscare.stream = stream_js
-		if DisplayServer.get_name() != "headless":
-			audio_jumpscare.play()
+	if audio_jumpscare != null and audio_jumpscare.stream == null:
+		audio_jumpscare.stream = som_jumpscare if som_jumpscare != null else _criar_som_jumpscare_fallback()
 
-	# Animação de captura acelerada (speed_scale = 2.0)
 	var duracao_espera := 0.15 if DisplayServer.get_name() == "headless" else duracao_maxima_jumpscare
-	var anim_tocada := false
-	if anim_player != null and anim_player.has_animation(nome_animacao_captura):
+	var tem_anim := anim_player != null and anim_player.has_animation(nome_animacao_captura)
+	if tem_anim:
 		anim_player.speed_scale = maxf(0.1, velocidade_animacao_jumpscare)
 		anim_player.stop()
-		anim_player.play(nome_animacao_captura, 0.0)
-		anim_tocada = true
 		if DisplayServer.get_name() != "headless":
 			var len_efetiva := anim_player.get_animation(nome_animacao_captura).length / anim_player.speed_scale
 			if len_efetiva > 0.1:
 				duracao_espera = minf(len_efetiva, duracao_maxima_jumpscare)
 
-	# Tremor brusco na Camera3D durante o susto
+	# Sincronia frame-exact: visível + animação + áudio disparados juntos antes de qualquer await ou Tween
+	_definir_visibilidade_filhos(self, true)
+	visible = true
+	if tem_anim:
+		anim_player.play(nome_animacao_captura, 0.0)
+	if audio_jumpscare != null and audio_jumpscare.stream != null and DisplayServer.get_name() != "headless":
+		var dur_som := audio_jumpscare.stream.get_length()
+		var inicio_som := clampf(ponto_inicio_som, 0.0, maxf(0.0, dur_som - 0.05)) if dur_som > 0.05 else 0.0
+		audio_jumpscare.play(inicio_som)
+
 	if cam != null and DisplayServer.get_name() != "headless":
 		_iniciar_camera_shake(cam, duracao_espera)
 
-	# Aguarda término da animação acelerada ou limite de ~0.85s
 	var tree := get_tree()
 	if tree != null:
-		if anim_tocada and DisplayServer.get_name() != "headless":
+		if tem_anim and DisplayServer.get_name() != "headless":
 			var concluiu := {"ok": false}
 			var cb := func(_nome: StringName) -> void:
 				concluiu["ok"] = true
@@ -212,11 +219,10 @@ func executar_jumpscare(alvo_player: Player, hud_alvo: HUD = null) -> void:
 	if _tween_shake != null and _tween_shake.is_valid():
 		_tween_shake.kill()
 
-	# Corte seco para tela preta no HUD antes de acordar na cama
+	# Corte seco para tela preta no HUD antes do despertar existente na cama
 	if hud_alvo != null and is_instance_valid(hud_alvo) and hud_alvo.has_method("mostrar_corte_preto_imediato"):
 		hud_alvo.mostrar_corte_preto_imediato(true)
 
-	# Restaura speed_scale = 1.0 e oculta o monstro novamente
 	if anim_player != null:
 		anim_player.speed_scale = 1.0
 	ocultar_e_desativar()

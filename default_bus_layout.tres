@@ -1,19 +1,5 @@
 [gd_resource type="AudioBusLayout" format=3]
 
-[sub_resource type="AudioEffectHighPassFilter" id="AudioEffectHighPassFilter_radio"]
-cutoff_hz = 320.0
-resonance = 0.7
-
-[sub_resource type="AudioEffectLowPassFilter" id="AudioEffectLowPassFilter_radio"]
-cutoff_hz = 3400.0
-resonance = 0.75
-
-[sub_resource type="AudioEffectDistortion" id="AudioEffectDistortion_radio"]
-mode = 2
-pre_gain = 1.5
-drive = 0.18
-post_gain = -2.0
-
 [resource]
 bus/0/volume_db = 0.0
 bus/1/name = &"Musica"
@@ -34,15 +20,3 @@ bus/3/mute = false
 bus/3/bypass_fx = false
 bus/3/volume_db = 0.0
 bus/3/send = &"Master"
-bus/4/name = &"Radio"
-bus/4/solo = false
-bus/4/mute = false
-bus/4/bypass_fx = false
-bus/4/volume_db = 0.0
-bus/4/send = &"SFX"
-bus/4/effect/0/effect = SubResource("AudioEffectHighPassFilter_radio")
-bus/4/effect/0/enabled = true
-bus/4/effect/1/effect = SubResource("AudioEffectLowPassFilter_radio")
-bus/4/effect/1/enabled = true
-bus/4/effect/2/effect = SubResource("AudioEffectDistortion_radio")
-bus/4/effect/2/enabled = true

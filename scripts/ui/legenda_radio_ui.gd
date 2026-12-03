@@ -22,6 +22,7 @@ var _radio_conectado: Radio = null
 var _fator_proximidade: float = 1.0
 var _alpha_estado: float = 0.0
 var _transmissao_ativa: bool = false
+var _legenda_temporaria_global: bool = false
 var _timer_ocultar: Timer
 var _tween_fade: Tween
 
@@ -136,6 +137,10 @@ func _tentar_conectar_radio() -> void:
 	_radio_conectado.proximidade_alterada.connect(_ao_alterar_proximidade)
 	_radio_conectado.transmissao_finalizada.connect(_ao_finalizar_transmissao)
 	_radio_conectado.radio_desligado.connect(_ao_desligar_radio)
+	if _radio_conectado.has_signal("programacao_musical_iniciada"):
+		_radio_conectado.programacao_musical_iniciada.connect(_ao_iniciar_programacao_musical)
+	if _radio_conectado.has_signal("programacao_musical_encerrada"):
+		_radio_conectado.programacao_musical_encerrada.connect(_ao_encerrar_programacao_musical)
 
 	# Sincroniza imediatamente caso o rádio já tenha iniciado antes da conexão dos sinais
 	if _radio_conectado.esta_transmitindo():
@@ -144,6 +149,8 @@ func _tentar_conectar_radio() -> void:
 		var txt := _radio_conectado.obter_texto_atual()
 		if not txt.is_empty():
 			_ao_atualizar_legenda(txt, _radio_conectado.obter_caracteres_visiveis())
+	elif _radio_conectado.has_method("esta_tocando_musica_programacao") and _radio_conectado.esta_tocando_musica_programacao():
+		_ao_iniciar_programacao_musical()
 
 
 func _desconectar_radio_atual() -> void:
@@ -160,11 +167,16 @@ func _desconectar_radio_atual() -> void:
 		_radio_conectado.transmissao_finalizada.disconnect(_ao_finalizar_transmissao)
 	if _radio_conectado.radio_desligado.is_connected(_ao_desligar_radio):
 		_radio_conectado.radio_desligado.disconnect(_ao_desligar_radio)
+	if _radio_conectado.has_signal("programacao_musical_iniciada") and _radio_conectado.programacao_musical_iniciada.is_connected(_ao_iniciar_programacao_musical):
+		_radio_conectado.programacao_musical_iniciada.disconnect(_ao_iniciar_programacao_musical)
+	if _radio_conectado.has_signal("programacao_musical_encerrada") and _radio_conectado.programacao_musical_encerrada.is_connected(_ao_encerrar_programacao_musical):
+		_radio_conectado.programacao_musical_encerrada.disconnect(_ao_encerrar_programacao_musical)
 	_radio_conectado = null
 
 
 func _ao_iniciar_transmissao(_dia: int) -> void:
 	_transmissao_ativa = true
+	_legenda_temporaria_global = false
 	if _timer_ocultar:
 		_timer_ocultar.stop()
 	if _tween_fade and _tween_fade.is_valid():
@@ -173,6 +185,41 @@ func _ao_iniciar_transmissao(_dia: int) -> void:
 	atualizar_posicionamento_hotbar()
 	_alpha_estado = 1.0
 	_atualizar_opacidade_final()
+
+
+func _ao_iniciar_programacao_musical() -> void:
+	if _transmissao_ativa:
+		return
+	exibir_legenda_temporaria_global("Rádio: ♪", 3.5)
+
+
+func _ao_encerrar_programacao_musical() -> void:
+	if _legenda_temporaria_global and not _transmissao_ativa:
+		_ao_desligar_radio()
+
+
+func exibir_legenda_temporaria_global(texto: String, duracao_s: float = 3.5) -> void:
+	_garantir_hierarquia_ui()
+	_garantir_timer_ocultar()
+	if _texto_legenda == null:
+		return
+
+	_transmissao_ativa = false
+	_legenda_temporaria_global = true
+	if _tween_fade and _tween_fade.is_valid():
+		_tween_fade.kill()
+
+	atualizar_posicionamento_hotbar()
+	_ajustar_largura_caixa(texto)
+	_texto_legenda.text = _formatar_bbcode(texto)
+	_texto_legenda.visible_characters = -1
+	_alpha_estado = 1.0
+	_atualizar_opacidade_final()
+
+	if _timer_ocultar:
+		_timer_ocultar.stop()
+		_timer_ocultar.wait_time = maxf(0.1, duracao_s)
+		_timer_ocultar.start()
 
 
 func _ao_atualizar_legenda(texto_completo: String, caracteres_visiveis: int) -> void:
@@ -214,12 +261,14 @@ func _ao_expirar_ocultar() -> void:
 	_tween_fade.tween_method(_definir_alpha_estado, _alpha_estado, 0.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_tween_fade.tween_callback(func() -> void:
 		if not _transmissao_ativa:
+			_legenda_temporaria_global = false
 			_aplicar_visibilidade_imediata(0.0)
 	)
 
 
 func _ao_desligar_radio() -> void:
 	_transmissao_ativa = false
+	_legenda_temporaria_global = false
 	if _timer_ocultar:
 		_timer_ocultar.stop()
 	if _tween_fade and _tween_fade.is_valid():
@@ -241,7 +290,8 @@ func _aplicar_visibilidade_imediata(alpha: float) -> void:
 func _atualizar_opacidade_final() -> void:
 	if _painel_legenda == null:
 		return
-	var opacidade := clampf(_alpha_estado * _fator_proximidade, 0.0, 1.0)
+	var prox_efetiva := 1.0 if _legenda_temporaria_global else _fator_proximidade
+	var opacidade := clampf(_alpha_estado * prox_efetiva, 0.0, 1.0)
 	_painel_legenda.modulate.a = opacidade
 	_painel_legenda.visible = opacidade > 0.01
 
@@ -265,8 +315,11 @@ func _ajustar_largura_caixa(texto_puro: String) -> void:
 
 func _formatar_bbcode(texto: String) -> String:
 	var seguro := texto.replace("[", "[lb]").replace("]", "[rb]")
-	# Destaca prefixo [RÁDIO]: em âmbar mantendo o restante legível
+	# Destaca prefixo [RÁDIO]: ou Rádio: em âmbar mantendo o restante legível
 	if texto.begins_with("[RÁDIO]:"):
 		var resto := texto.substr(8).strip_edges().replace("[", "[lb]").replace("]", "[rb]")
 		return "[center][color=#b8863b][lb]RÁDIO[rb]:[/color] %s[/center]" % resto
+	if texto.begins_with("Rádio:"):
+		var resto_simples := texto.substr(6).strip_edges().replace("[", "[lb]").replace("]", "[rb]")
+		return "[center][color=#b8863b]Rádio:[/color] %s[/center]" % resto_simples
 	return "[center]%s[/center]" % seguro

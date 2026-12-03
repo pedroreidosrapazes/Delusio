@@ -152,10 +152,12 @@ func _testar_fluxo_completo_dia1(gerente: GameManager, hud: HUD, player: Player,
 	if radio != null:
 		_verificar(radio.esta_tocando_musica_programacao(), "Rádio deve iniciar programação musical (musicaDia) após fechar o caderno.")
 		_verificar(not radio.esta_transmitindo(), "Programação musical não deve acionar legendas de transmissão falada.")
-		_verificar(radio.audio_player != null and radio.audio_player.bus == &"Radio", "Áudio da programação musical deve usar o bus 'Radio'.")
-		_verificar(AudioServer.get_bus_index(&"Radio") != -1, "AudioBus 'Radio' deve existir no AudioServer.")
+		_verificar(radio.audio_player != null and radio.audio_player.bus == BancoAudioDelusio.resolver_bus(&"SFX"), "Áudio da programação musical deve tocar limpo no bus padrão (sem filtros extras).")
+		_verificar(AudioServer.get_bus_index(&"Radio") == -1, "Não deve existir AudioBus 'Radio' com filtros extras.")
 		_verificar(radio.audio_player != null and is_zero_approx(radio.audio_player.max_distance), "max_distance deve ser 0.0 durante musicaDia para alcance global na fazenda.")
 		_verificar(radio.audio_player != null and radio.audio_player.stream != null and radio.audio_player.stream.resource_path == "res://assets/audio/musicaDia.wav", "Faixa musicaDia.wav deve estar carregada no rádio.")
+		var legenda_ui := hud.obter_legenda_radio()
+		_verificar(legenda_ui != null and legenda_ui._painel_legenda != null and legenda_ui._painel_legenda.visible and legenda_ui._texto_legenda != null and legenda_ui._texto_legenda.text.contains("Rádio:") and legenda_ui._texto_legenda.text.contains("♪"), "Legenda 'Rádio: ♪' deve aparecer na parte inferior da tela ao iniciar musicaDia.")
 		_verificar(radio.prompt_interacao == "Desligar Rádio (Tocando programação musical)", "Prompt do rádio deve indicar programação musical.")
 		var luz_ind := radio.get_node_or_null("LuzIndicadoraRadio") as OmniLight3D
 		var part_som := radio.get_node_or_null("ParticulasOndasRadio") as CPUParticles3D
