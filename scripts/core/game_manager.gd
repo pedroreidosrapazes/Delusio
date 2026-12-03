@@ -57,6 +57,7 @@ var _indice_tarefa_atual: int = 0
 var _tarefas_concluidas_ids: Dictionary = {}
 var _tarefas_liberadas: bool = true
 var _ultimo_pensamento_bloqueio_ms: int = -10000
+var _transicao_fim_dia_em_andamento: bool = false
 
 const GERENCIADOR_MEDICAMENTOS := preload("res://scripts/core/gerenciador_medicamentos.gd")
 const GERENCIADOR_MISTERIO := preload("res://scripts/core/gerenciador_misterio.gd")
@@ -183,15 +184,35 @@ func _ready() -> void:
 		if p != null:
 			_posicao_inicial_player = p.global_position
 			_tem_posicao_inicial_player = true
-	if radio != null and radio.has_signal("transmissao_iniciada") and not radio.transmissao_iniciada.is_connected(_ao_ouvir_radio):
-		radio.transmissao_iniciada.connect(_ao_ouvir_radio)
+	_conectar_sinais_radio()
 	iniciar_novo_dia()
+
+
+func _conectar_sinais_radio() -> void:
+	if radio == null and get_tree() != null:
+		radio = get_tree().get_first_node_in_group("radio") as Node3D
+	if radio == null:
+		return
+	if radio.has_signal("transmissao_iniciada") and not radio.transmissao_iniciada.is_connected(_ao_ouvir_radio):
+		radio.transmissao_iniciada.connect(_ao_ouvir_radio)
+	if radio.has_signal("transmissao_finalizada") and not radio.transmissao_finalizada.is_connected(_ao_radio_transmissao_finalizada):
+		radio.transmissao_finalizada.connect(_ao_radio_transmissao_finalizada)
 
 
 func _ao_ouvir_radio(_dia: int = 1) -> void:
 	if not _radio_ouvido_hoje:
 		_radio_ouvido_hoje = true
 		atualizar_hud()
+
+
+func _ao_radio_transmissao_finalizada() -> void:
+	if jogo_encerrado or em_pesadelo or evento_madrugada_ativo or horario_atual >= 2:
+		return
+	if not _tarefas_liberadas or tarefas_concluidas >= tarefas_totais:
+		return
+	if radio != null and radio.has_method("iniciar_musica_programacao"):
+		if not (radio.has_method("esta_tocando_musica_programacao") and radio.esta_tocando_musica_programacao()):
+			radio.iniciar_musica_programacao()
 
 
 func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
@@ -412,6 +433,7 @@ func iniciar_novo_dia() -> void:
 	_pensamento_inicial_pendente = ""
 	_tempo_sem_progresso = 0.0
 	_dica_inatividade_exibida = false
+	_transicao_fim_dia_em_andamento = false
 	_desativar_ameacas_e_eventos_noite()
 
 	var mult_t: float = 0.0
@@ -474,8 +496,11 @@ func iniciar_novo_dia() -> void:
 	print("--- DIA %d INICIADO ---" % dia_atual)
 	dia_iniciado.emit(dia_atual)
 
-	if radio and radio.has_method("parar_radio"):
-		radio.parar_radio()
+	if radio:
+		if radio.has_method("resetar_ciclo_programacao_dia"):
+			radio.resetar_ciclo_programacao_dia()
+		if radio.has_method("parar_radio"):
+			radio.parar_radio()
 
 	if DisplayServer.get_name() != "headless":
 		var tem_hud_ou_modal := get_tree() != null and (
@@ -503,6 +528,7 @@ func _ao_etapa_intro_alterada(nova_etapa: int) -> void:
 
 
 func _sincronizar_tarefas_e_raio_pos_ready() -> void:
+	_conectar_sinais_radio()
 	_garantir_raio_localizador()
 	_atualizar_raio_localizador()
 	atualizar_hud()
@@ -521,6 +547,7 @@ func _reconstruir_fila_tarefas_dia() -> void:
 
 
 func ativar_sequencia_tarefas_dia() -> void:
+	_conectar_sinais_radio()
 	_tarefas_liberadas = true
 	_garantir_raio_localizador()
 	_avancar_indice_para_proxima_pendente()
@@ -528,6 +555,11 @@ func ativar_sequencia_tarefas_dia() -> void:
 	var id_atual := obter_id_tarefa_atual()
 	if not id_atual.is_empty():
 		tarefa_ativa_alterada.emit(id_atual, _indice_tarefa_atual, _fila_tarefas_ativa.size())
+	if horario_atual < 2 and not evento_madrugada_ativo and tarefas_concluidas < tarefas_totais and radio != null:
+		var radio_transmitindo: bool = radio.has_method("esta_transmitindo") and radio.esta_transmitindo()
+		var ja_tocando_musica: bool = radio.has_method("esta_tocando_musica_programacao") and radio.esta_tocando_musica_programacao()
+		if not radio_transmitindo and not ja_tocando_musica and radio.has_method("iniciar_musica_programacao"):
+			radio.iniciar_musica_programacao()
 	atualizar_hud()
 
 
@@ -818,6 +850,7 @@ func atualizar_hud() -> void:
 
 
 func iniciar_evento_madrugada() -> void:
+	_transicao_fim_dia_em_andamento = false
 	evento_madrugada_ativo = true
 	horario_atual = 2
 	_radio_iniciado_no_dia = true
@@ -887,7 +920,10 @@ func _coletar_portas_casa() -> Array[Node]:
 
 
 func _resetar_portas_fechadas() -> void:
+	var bloquear_intro := deve_bloquear_portas_intro()
 	for porta in _coletar_portas_casa():
+		if "bloqueada" in porta:
+			porta.bloqueada = bloquear_intro
 		if porta.has_method("definir_aberta_instantaneo"):
 			porta.definir_aberta_instantaneo(false)
 		elif "esta_aberta" in porta:
@@ -973,8 +1009,11 @@ func iniciar_evento_terror() -> void:
 	print("A noite caiu...")
 	horario_atual = 2
 	_pensamento_inicial_pendente = ""
-	if not evento_madrugada_ativo and radio and radio.has_method("parar_radio"):
-		radio.parar_radio()
+	if not evento_madrugada_ativo and radio:
+		if radio.has_method("esta_tocando_musica_programacao") and radio.esta_tocando_musica_programacao() and radio.has_method("parar_musica_programacao_suave"):
+			radio.parar_musica_programacao_suave(2.0)
+		elif radio.has_method("parar_radio"):
+			radio.parar_radio()
 
 	if modo_noturno == ModoNoturno.NENHUM:
 		if tarefas_concluidas >= tarefas_totais:
@@ -1007,7 +1046,7 @@ func reiniciar_rodada_endless() -> void:
 
 
 func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
-	if jogo_encerrado or em_pesadelo:
+	if jogo_encerrado or em_pesadelo or _transicao_fim_dia_em_andamento:
 		return
 	if evento_madrugada_ativo or tarefas_concluidas >= tarefas_totais:
 		var estado_portas := _obter_estado_portas_dormir()
@@ -1028,6 +1067,8 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 			radio.parar_radio()
 		print("Você dormiu em segurança...")
 		if era_madrugada:
+			if gerenciador_medicamentos != null:
+				gerenciador_medicamentos.limpar_efeitos_diarios()
 			if DisplayServer.get_name() != "headless":
 				var dia_madrugada: int = dia_atual
 				dias_sobrevividos += 1
@@ -1037,12 +1078,15 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 					novo_rec_mad = bool(reg_mad.get("novo_recorde", false))
 				noite_sobrevivida.emit(dia_madrugada, dias_sobrevividos, novo_rec_mad)
 				dia_atual += 1
+				_transicao_fim_dia_em_andamento = true
 				_executar_transicao_fim_dia(dia_madrugada, false, "Amanhecendo — Dia %d..." % dia_atual)
 			else:
+				dia_atual += 1
 				iniciar_novo_dia()
 			return
 		var dia_concluido: int = dia_atual
 		if dia_concluido == 1 and DisplayServer.get_name() != "headless":
+			_transicao_fim_dia_em_andamento = true
 			_executar_transicao_fim_dia(dia_concluido, true)
 			return
 		dias_sobrevividos += 1
@@ -1052,7 +1096,10 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 			novo_rec = bool(reg.get("novo_recorde", false))
 		noite_sobrevivida.emit(dia_concluido, dias_sobrevividos, novo_rec)
 		dia_atual += 1
+		if gerenciador_medicamentos != null:
+			gerenciador_medicamentos.limpar_efeitos_diarios()
 		if DisplayServer.get_name() != "headless":
+			_transicao_fim_dia_em_andamento = true
 			_executar_transicao_fim_dia(dia_concluido, false)
 		else:
 			iniciar_novo_dia()
@@ -1072,12 +1119,15 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 func _executar_transicao_fim_dia(dia_concluido: int, entrar_pesadelo: bool, texto_custom: String = "") -> void:
 	var tree := get_tree()
 	if tree == null or tree.root == null:
+		_transicao_fim_dia_em_andamento = false
 		iniciar_novo_dia()
 		return
 
+	_transicao_fim_dia_em_andamento = true
 	var layer := CanvasLayer.new()
 	layer.name = "TelaPretaTransicaoLayer"
 	layer.layer = 95
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	var rect := ColorRect.new()
 	rect.name = "TelaPretaTransicao"
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1105,13 +1155,15 @@ func _executar_transicao_fim_dia(dia_concluido: int, entrar_pesadelo: bool, text
 	tree.root.add_child(layer)
 
 	var tw_in := tree.create_tween().set_parallel(true)
+	tw_in.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw_in.tween_property(rect, "color:a", 1.0, 0.7)
 	tw_in.tween_property(lbl, "modulate:a", 1.0, 0.7)
 	await tw_in.finished
 
-	await tree.create_timer(2.5).timeout
+	await tree.create_timer(2.5, true).timeout
 
 	if modo_apenas_dia_1 and dia_concluido == 1:
+		_transicao_fim_dia_em_andamento = false
 		jogo_encerrado = true
 		return
 
@@ -1121,8 +1173,10 @@ func _executar_transicao_fim_dia(dia_concluido: int, entrar_pesadelo: bool, text
 		_executar_sequencia_pesadelo()
 		return
 
+	_transicao_fim_dia_em_andamento = false
 	iniciar_novo_dia()
 	var tw_out := tree.create_tween().set_parallel(true)
+	tw_out.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw_out.tween_property(rect, "color:a", 0.0, 0.7)
 	tw_out.tween_property(lbl, "modulate:a", 0.0, 0.7)
 	await tw_out.finished
@@ -1143,8 +1197,11 @@ func _executar_sequencia_pesadelo() -> void:
 		return
 
 	em_pesadelo = true
-	if radio and radio.has_method("parar_radio"):
-		radio.parar_radio()
+	if radio:
+		if radio.has_method("resetar_ciclo_programacao_dia"):
+			radio.resetar_ciclo_programacao_dia()
+		if radio.has_method("parar_radio"):
+			radio.parar_radio()
 	_fechar_interfaces_modais()
 	var proc_anterior := process_mode
 	process_mode = PROCESS_MODE_ALWAYS
@@ -1160,6 +1217,7 @@ func _executar_sequencia_pesadelo() -> void:
 	tree.root.add_child(fade_layer)
 
 	var tw_in := tree.create_tween()
+	tw_in.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw_in.tween_property(fade_rect, "color:a", 1.0, 0.7)
 	await tw_in.finished
 
@@ -1183,15 +1241,31 @@ func _executar_sequencia_pesadelo() -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 	var tw_out := tree.create_tween()
+	tw_out.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw_out.tween_property(fade_rect, "color:a", 0.0, 0.7)
 	await tw_out.finished
 
-	var duracao := randf_range(maxf(5.0, duracao_pesadelo_media - 2.0), duracao_pesadelo_media + 2.0)
-	await tree.create_timer(duracao).timeout
+	var ctrl_pesadelo := pesadelo_inst.find_child("ControladorPesadeloDia1", true, false)
+	if ctrl_pesadelo != null and ctrl_pesadelo.has_signal("pesadelo_concluido"):
+		var estado := {"concluido": false}
+		var on_concluido := func() -> void:
+			estado["concluido"] = true
+		ctrl_pesadelo.connect("pesadelo_concluido", on_concluido, CONNECT_ONE_SHOT)
+		var tempo_limite := 25.0
+		if "duracao_pesadelo" in ctrl_pesadelo:
+			tempo_limite = maxf(10.0, float(ctrl_pesadelo.get("duracao_pesadelo")) + 10.0)
+		var timer_seguranca := tree.create_timer(tempo_limite)
+		while not bool(estado["concluido"]) and timer_seguranca.time_left > 0.0 and is_instance_valid(pesadelo_inst):
+			await tree.process_frame
+		fade_rect.color.a = 1.0
+	else:
+		var duracao := randf_range(maxf(5.0, duracao_pesadelo_media - 2.0), duracao_pesadelo_media + 2.0)
+		await tree.create_timer(duracao).timeout
 
-	var tw_end := tree.create_tween()
-	tw_end.tween_property(fade_rect, "color:a", 1.0, 0.7)
-	await tw_end.finished
+		var tw_end := tree.create_tween()
+		tw_end.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw_end.tween_property(fade_rect, "color:a", 1.0, 0.7)
+		await tw_end.finished
 
 	if is_instance_valid(pesadelo_inst):
 		if pesadelo_inst.get_parent() != null:
@@ -1213,6 +1287,7 @@ func _executar_sequencia_pesadelo() -> void:
 	iniciar_evento_madrugada()
 
 	var tw_wake := tree.create_tween()
+	tw_wake.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw_wake.tween_property(fade_rect, "color:a", 0.0, 0.7)
 	await tw_wake.finished
 

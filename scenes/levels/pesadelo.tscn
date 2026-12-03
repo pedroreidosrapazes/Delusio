@@ -5,7 +5,9 @@
 [ext_resource type="PackedScene" uid="uid://cp36w1u2p3dgk" path="res://scenes/props/flashlight.tscn" id="3_flashlight"]
 [ext_resource type="Script" uid="uid://wa27lagnc7gq" path="res://scripts/ui/hud.gd" id="4_hud"]
 [ext_resource type="PackedScene" uid="uid://pausamenu001" path="res://scenes/ui/menu_pausa.tscn" id="5_pausa"]
-[ext_resource type="Script" path="res://scripts/visual/aplicar_estetica_ps1.gd" id="6_ps1"]
+[ext_resource type="Script" uid="uid://ds237iajqcr8a" path="res://scripts/visual/aplicar_estetica_ps1.gd" id="6_ps1"]
+[ext_resource type="Script" uid="uid://dw6hr2qnwxad2" path="res://scripts/monsters/monstro_pesadelo.gd" id="7_monstro_pesadelo"]
+[ext_resource type="Script" uid="uid://blhdiij8gfi5h" path="res://scripts/core/controlador_pesadelo_dia1.gd" id="8_ctrl_pesadelo"]
 
 [sub_resource type="WorldBoundaryShape3D" id="WorldBoundaryShape3D_chao"]
 
@@ -38,7 +40,7 @@ transform = Transform3D(0.76, 0, 0, 0, 0.76, 0, 0, 0, 0.76, 0, 0, 0)
 shape = SubResource("WorldBoundaryShape3D_chao")
 
 [node name="CharacterBody3D" type="CharacterBody3D" parent="." unique_id=1692737834 node_paths=PackedStringArray("reticula") groups=["player"]]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 15, 2.3571181, 0)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 15, 0.256496, 0)
 script = ExtResource("2_player")
 reticula = NodePath("../Hud/ColorRect")
 
@@ -109,7 +111,20 @@ scale = Vector2(0.13650861, 0.08885167)
 
 [node name="CanvasLayer_Pausa" parent="." unique_id=748696965 instance=ExtResource("5_pausa")]
 
-[node name="EsteticaPS1" type="Node" parent="."]
+[node name="EsteticaPS1" type="Node" parent="." unique_id=1188412390]
 script = ExtResource("6_ps1")
 pixel_size = 1.0
 vignette_intensity = 0.25
+
+[node name="MonstroPesadelo" type="CharacterBody3D" parent="." unique_id=372199867]
+process_mode = 4
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 4, 0, 0)
+visible = false
+script = ExtResource("7_monstro_pesadelo")
+
+[node name="ControladorPesadeloDia1" type="Node" parent="." unique_id=1929656538 node_paths=PackedStringArray("monstro", "player", "hud", "world_environment")]
+script = ExtResource("8_ctrl_pesadelo")
+monstro = NodePath("../MonstroPesadelo")
+player = NodePath("../CharacterBody3D")
+hud = NodePath("../Hud")
+world_environment = NodePath("../WorldEnvironment")

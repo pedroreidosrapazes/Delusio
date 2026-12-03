@@ -52,6 +52,7 @@ var _pensamento_pendente_modal: Dictionary = {}
 var _token_status_temp: int = 0
 var _aguardando_banner_noite: bool = false
 var _tween_banner_noite: Tween = null
+var _corte_preto_jumpscare: ColorRect = null
 
 
 func _ready() -> void:
@@ -231,6 +232,18 @@ func _ocultar_interface_fazenda_em_pesadelo() -> void:
 	if _barra != null:
 		_barra.visible = false
 	_ocultar_pensamento_imediato()
+
+
+func mostrar_corte_preto_imediato(ativo: bool) -> void:
+	if _corte_preto_jumpscare == null:
+		_corte_preto_jumpscare = ColorRect.new()
+		_corte_preto_jumpscare.name = "CortePretoJumpscare"
+		_corte_preto_jumpscare.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_corte_preto_jumpscare.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_corte_preto_jumpscare.color = Color(0.0, 0.0, 0.0, 1.0)
+		_corte_preto_jumpscare.z_index = 200
+		add_child(_corte_preto_jumpscare)
+	_corte_preto_jumpscare.visible = ativo
 
 
 func _criar_menu_medicamentos() -> void:
@@ -1057,12 +1070,12 @@ func _on_dia_iniciado(_dia: int) -> void:
 	_atualizar_indicador_lanterna()
 	if (
 		DisplayServer.get_name() != "headless"
-		and not _aguardando_banner_noite
 		and GameManager.instance != null
 		and not GameManager.instance.em_pesadelo
 		and not GameManager.instance.evento_madrugada_ativo
 		and GameManager.instance.horario_atual == 0
 	):
+		_aguardando_banner_noite = false
 		abrir_menu_medicamentos()
 
 
@@ -1097,8 +1110,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				abrir_menu_medicamentos()
 		elif event.keycode == KEY_N and GameManager.instance and _atalhos_debug_ativos():
 			if GameManager.instance.evento_madrugada_ativo:
-				return
-			if GameManager.instance.horario_atual != 2:
+				GameManager.instance.evento_madrugada_ativo = false
+				GameManager.instance.dia_atual += 1
+				if GameManager.instance.gerenciador_medicamentos != null:
+					GameManager.instance.gerenciador_medicamentos.limpar_efeitos_diarios()
+				GameManager.instance.iniciar_novo_dia()
+			elif GameManager.instance.horario_atual != 2:
 				GameManager.instance.iniciar_evento_terror()
 			else:
+				GameManager.instance.dia_atual += 1
+				if GameManager.instance.gerenciador_medicamentos != null:
+					GameManager.instance.gerenciador_medicamentos.limpar_efeitos_diarios()
 				GameManager.instance.iniciar_novo_dia()

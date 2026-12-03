@@ -217,7 +217,24 @@ func _process(delta: float) -> void:
 	if _timer_avaliacao >= INTERVALO_AVALIACAO:
 		_timer_avaliacao = 0.0
 		avaliar_estado_musical(false)
+	_atualizar_ducking_radio(delta)
 	_atualizar_volume_vento(delta, DisplayServer.get_name() == "headless")
+
+
+func _atualizar_ducking_radio(delta: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if _tween_crossfade != null and _tween_crossfade.is_valid() and _tween_crossfade.is_running():
+		return
+	var canal := _canal_atual()
+	if canal == null or not canal.playing:
+		return
+	var radio_tocando_musica := false
+	var gerente := GameManager.instance
+	if gerente != null and gerente.radio != null and gerente.radio.has_method("esta_tocando_musica_programacao"):
+		radio_tocando_musica = gerente.radio.esta_tocando_musica_programacao()
+	var alvo_db := -24.0 if radio_tocando_musica else VOLUME_MUSICA_ATIVO_DB
+	canal.volume_db = move_toward(canal.volume_db, alvo_db, delta * 18.0)
 
 
 func obter_caminho_para_estado(estado: int, dia: int = 1) -> String:

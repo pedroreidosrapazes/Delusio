@@ -93,6 +93,7 @@ var _rot_janela_pitch: float = 0.0
 var _cooldown_dica_lanterna: float = 0.0
 var _timer_som_movimento: float = 0.0
 var particulas_poeira_lanterna: GPUParticles3D = null
+var controle_travado: bool = false
 
 
 func _ready() -> void:
@@ -193,7 +194,20 @@ func _deve_manter_cursor_livre() -> bool:
 	return false
 
 
+func definir_controle_travado(travado: bool) -> void:
+	controle_travado = travado
+	if travado:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		_timer_som_movimento = 0.0
+		if olhando_para_tras:
+			_definir_olhar_para_tras(false)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if controle_travado:
+		return
+
 	# Teclas repetidas não devem alternar nem selecionar novamente a hotbar.
 	if event is InputEventKey and event.echo:
 		return
@@ -903,7 +917,7 @@ func _process(delta: float) -> void:
 		else:
 			_desafio_sequencia.processar_delta(delta)
 
-	if not _deve_manter_cursor_livre() and InputMap.has_action(ACAO_OLHAR_TRAS) and not esta_olhando_janela():
+	if not controle_travado and not _deve_manter_cursor_livre() and InputMap.has_action(ACAO_OLHAR_TRAS) and not esta_olhando_janela():
 		var pressionado := Input.is_action_pressed(ACAO_OLHAR_TRAS)
 		if olhando_para_tras != pressionado:
 			_definir_olhar_para_tras(pressionado)
@@ -949,6 +963,13 @@ func _atualizar_reticula() -> void:
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravidade * delta
+
+	if controle_travado:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		_timer_som_movimento = 0.0
+		return
 
 	if _deve_manter_cursor_livre():
 		velocity.x = move_toward(velocity.x, 0, velocidade_andar)

@@ -10,6 +10,11 @@ signal proximidade_alterada(fator_visibilidade: float)
 signal transmissao_finalizada()
 signal radio_desligado()
 signal estatica_direcional_tocada(zona: String)
+signal programacao_musical_iniciada()
+signal programacao_musical_encerrada()
+
+const CAMINHO_MUSICA_DIA: String = "res://assets/audio/musicaDia.wav"
+const BUS_RADIO: StringName = &"Radio"
 
 enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAUSA_REPETICAO = 3, SINTONIZANDO = 4 }
 
@@ -87,6 +92,13 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 	"...olhe para a porta. O que você fez lá fora?"
 ]
 
+@export_category("Programação Musical do Dia")
+@export var musica_programacao: AudioStream = preload("res://assets/audio/musicaDia.wav")
+@export_range(-24.0, 6.0, 0.5) var volume_musica_programacao_db: float = -2.0
+@export_range(5.0, 40.0, 1.0) var unit_size_musica_programacao: float = 20.0
+@export_range(0.0, 4.0, 0.1) var duracao_fade_parada_musica: float = 2.0
+@export var ativar_chiado_sutil_musica: bool = true
+
 @export_category("Fallback de Áudio Longo (Opcional)")
 @export var audios_dias: Array[AudioStream] = []
 
@@ -112,6 +124,19 @@ var _falha_pendente: bool = false
 var _tempo_falha_restante: float = 0.0
 var _pos_char_falha: int = 0
 var bloquear_desligamento_manual: bool = false
+var _modo_programacao_musical: bool = false
+var _encerrando_musica: bool = false
+var _programacao_ja_iniciada_hoje: bool = false
+var _tween_fade_musica: Tween = null
+var _static_player: AudioStreamPlayer3D = null
+var _luz_indicadora: OmniLight3D = null
+var _particulas_som: CPUParticles3D = null
+var _tempo_pulso_visual: float = 0.0
+var _unit_size_padrao: float = 1.0
+var _attenuation_padrao: int = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+var _cutoff_padrao: float = 5000.0
+var _filter_db_padrao: float = -24.0
+var _max_db_padrao: float = 3.0
 
 
 var ultima_zona_estatica: String = ""
@@ -127,9 +152,14 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _tween_fade_voz != null and _tween_fade_voz.is_valid():
 		_tween_fade_voz.kill()
+	if _tween_fade_musica != null and _tween_fade_musica.is_valid():
+		_tween_fade_musica.kill()
 	if audio_player != null:
 		audio_player.stop()
 		audio_player.stream = null
+	if _static_player != null:
+		_static_player.stop()
+		_static_player.stream = null
 	sons_jornal.clear()
 	audios_dias.clear()
 
@@ -143,8 +173,39 @@ func inicializar_radio() -> void:
 	add_to_group("radio")
 	set_process(true)
 	prompt_interacao = "Desligar Rádio"
+	_garantir_bus_radio()
 	_garantir_audio_player()
+	_garantir_chiado_sutil()
+	_garantir_feedback_visual_radio()
 	_garantir_sons_jornal_fallback()
+
+
+func _garantir_bus_radio() -> StringName:
+	var idx := AudioServer.get_bus_index(BUS_RADIO)
+	if idx == -1:
+		idx = AudioServer.bus_count
+		AudioServer.add_bus(idx)
+		AudioServer.set_bus_name(idx, String(BUS_RADIO))
+		AudioServer.set_bus_send(idx, String(BancoAudioDelusio.resolver_bus(&"SFX")))
+		AudioServer.set_bus_volume_db(idx, 0.0)
+
+		var hpf := AudioEffectHighPassFilter.new()
+		hpf.cutoff_hz = 320.0
+		hpf.resonance = 0.7
+		AudioServer.add_bus_effect(idx, hpf, 0)
+
+		var lpf := AudioEffectLowPassFilter.new()
+		lpf.cutoff_hz = 3400.0
+		lpf.resonance = 0.75
+		AudioServer.add_bus_effect(idx, lpf, 1)
+
+		var dist := AudioEffectDistortion.new()
+		dist.mode = AudioEffectDistortion.MODE_OVERDRIVE
+		dist.pre_gain = 1.5
+		dist.drive = 0.18
+		dist.post_gain = -2.0
+		AudioServer.add_bus_effect(idx, dist, 2)
+	return BUS_RADIO
 
 
 func _garantir_audio_player() -> void:
@@ -154,7 +215,7 @@ func _garantir_audio_player() -> void:
 		audio_player = get_node_or_null("AudioStreamPlayer3D") as AudioStreamPlayer3D
 	if audio_player == null:
 		for filho in get_children():
-			if filho is AudioStreamPlayer3D:
+			if filho is AudioStreamPlayer3D and filho != _static_player:
 				audio_player = filho
 				break
 
@@ -170,6 +231,133 @@ func _garantir_audio_player() -> void:
 			audio_player.max_distance = alcance_audicao_legenda
 
 	_volume_base_db = audio_player.volume_db
+	_unit_size_padrao = audio_player.unit_size
+	_attenuation_padrao = audio_player.attenuation_model
+	_cutoff_padrao = audio_player.attenuation_filter_cutoff_hz
+	_filter_db_padrao = audio_player.attenuation_filter_db
+	_max_db_padrao = audio_player.max_db
+
+	if not audio_player.finished.is_connected(_ao_audio_player_finalizado):
+		audio_player.finished.connect(_ao_audio_player_finalizado)
+
+
+func _restaurar_configuracao_audio_padrao() -> void:
+	if audio_player == null:
+		return
+	audio_player.bus = BancoAudioDelusio.resolver_bus(&"SFX")
+	audio_player.max_distance = alcance_audicao_legenda
+	audio_player.unit_size = _unit_size_padrao
+	audio_player.attenuation_model = _attenuation_padrao
+	audio_player.attenuation_filter_cutoff_hz = _cutoff_padrao
+	audio_player.attenuation_filter_db = _filter_db_padrao
+	audio_player.max_db = _max_db_padrao
+	audio_player.volume_db = _volume_base_db
+	audio_player.pitch_scale = 1.0
+
+
+func _garantir_chiado_sutil() -> void:
+	if _static_player != null and is_instance_valid(_static_player):
+		return
+	_static_player = get_node_or_null("RadioStaticPlayer") as AudioStreamPlayer3D
+	if _static_player == null:
+		_static_player = AudioStreamPlayer3D.new()
+		_static_player.name = "RadioStaticPlayer"
+		_static_player.bus = _garantir_bus_radio()
+		_static_player.max_distance = 0.0
+		_static_player.unit_size = 16.0
+		_static_player.volume_db = -28.0
+		_static_player.stream = _criar_stream_chiado_radio()
+		add_child(_static_player)
+
+
+func _criar_stream_chiado_radio() -> AudioStreamWAV:
+	var mix_rate := 16000
+	var duracao_s := 1.2
+	var total_samples := int(float(mix_rate) * duracao_s)
+	var dados := PackedByteArray()
+	dados.resize(total_samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1974
+	var filtro := 0.0
+	for i in range(total_samples):
+		var branco := rng.randf_range(-1.0, 1.0)
+		filtro = lerpf(filtro, branco, 0.25)
+		var estalo := rng.randf_range(-0.35, 0.35) if rng.randf() < 0.0025 else 0.0
+		var amostra := clampf((filtro * 0.45 + estalo) * 0.35, -1.0, 1.0)
+		var s16 := int(clampi(roundi(amostra * 32767.0), -32768, 32767))
+		dados[i * 2] = s16 & 0xFF
+		dados[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = mix_rate
+	wav.stereo = false
+	wav.data = dados
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = total_samples
+	return wav
+
+
+func _garantir_feedback_visual_radio() -> void:
+	if _luz_indicadora == null or not is_instance_valid(_luz_indicadora):
+		_luz_indicadora = get_node_or_null("LuzIndicadoraRadio") as OmniLight3D
+		if _luz_indicadora == null:
+			_luz_indicadora = OmniLight3D.new()
+			_luz_indicadora.name = "LuzIndicadoraRadio"
+			_luz_indicadora.position = Vector3(0.0, 0.14, 0.14)
+			_luz_indicadora.light_color = Color(1.0, 0.74, 0.36, 1.0)
+			_luz_indicadora.light_energy = 0.45
+			_luz_indicadora.omni_range = 1.5
+			_luz_indicadora.omni_attenuation = 1.4
+			_luz_indicadora.shadow_enabled = false
+			_luz_indicadora.visible = false
+			add_child(_luz_indicadora)
+
+	if _particulas_som == null or not is_instance_valid(_particulas_som):
+		_particulas_som = get_node_or_null("ParticulasOndasRadio") as CPUParticles3D
+		if _particulas_som == null:
+			_particulas_som = CPUParticles3D.new()
+			_particulas_som.name = "ParticulasOndasRadio"
+			_particulas_som.position = Vector3(0.0, 0.16, 0.08)
+			_particulas_som.emitting = false
+			_particulas_som.amount = 5
+			_particulas_som.lifetime = 1.25
+			_particulas_som.randomness = 0.35
+			_particulas_som.direction = Vector3(0.0, 1.0, 0.0)
+			_particulas_som.spread = 28.0
+			_particulas_som.gravity = Vector3(0.0, 0.12, 0.0)
+			_particulas_som.initial_velocity_min = 0.22
+			_particulas_som.initial_velocity_max = 0.40
+			_particulas_som.scale_amount_min = 0.7
+			_particulas_som.scale_amount_max = 1.15
+
+			var quad := QuadMesh.new()
+			quad.size = Vector2(0.04, 0.04)
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			mat.albedo_color = Color(1.0, 0.91, 0.62, 0.65)
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			quad.material = mat
+			_particulas_som.mesh = quad
+			_particulas_som.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(_particulas_som)
+
+
+func _atualizar_feedback_visual_radio() -> void:
+	var em_transmissao := esta_transmitindo()
+	var em_musica := _modo_programacao_musical
+	if _luz_indicadora != null and is_instance_valid(_luz_indicadora):
+		_luz_indicadora.visible = em_transmissao or em_musica
+	if _particulas_som != null and is_instance_valid(_particulas_som):
+		_particulas_som.emitting = em_musica and is_inside_tree()
+
+
+func _ao_audio_player_finalizado() -> void:
+	if _modo_programacao_musical and not _encerrando_musica and audio_player != null and audio_player.stream != null:
+		audio_player.play()
 
 
 func _garantir_sons_jornal_fallback() -> void:
@@ -191,6 +379,14 @@ func esta_transmitindo() -> bool:
 	return _estado != EstadoTransmissao.INATIVO or _modo_audio_legado
 
 
+func esta_tocando_musica_programacao() -> bool:
+	return _modo_programacao_musical
+
+
+func resetar_ciclo_programacao_dia() -> void:
+	_programacao_ja_iniciada_hoje = false
+
+
 func obter_texto_atual() -> String:
 	return _texto_atual
 
@@ -206,7 +402,9 @@ func obter_fator_proximidade_atual() -> float:
 ## Chamado pelo GameManager.gd ao iniciar um novo dia.
 func tocar_noticia(dia: int) -> void:
 	inicializar_radio()
+	_encerrar_musica_programacao_imediato(false)
 	_interromper_transmissao_interna(false)
+	_restaurar_configuracao_audio_padrao()
 
 	if audio_player == null:
 		push_warning("Radio: Nenhum nó AudioStreamPlayer3D disponível.")
@@ -255,21 +453,137 @@ func tocar_noticia(dia: int) -> void:
 	transmissao_iniciada.emit(dia)
 	_atualizar_proximidade_ouvinte(true)
 	_iniciar_frase_atual()
+	_atualizar_feedback_visual_radio()
 	print("Rádio: Iniciando boletim sincronizado do Dia ", dia)
 
 
-func parar_radio() -> void:
-	var estava_ativo := esta_transmitindo() or (audio_player != null and audio_player.playing)
-	_interromper_transmissao_interna(true)
-	if estava_ativo:
-		BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
-		print("Rádio desligado.")
+## Inicia a programação musical contínua do rádio (musicaDia) após o boletim matinal e início das tarefas.
+func iniciar_musica_programacao() -> void:
+	inicializar_radio()
+	if audio_player == null:
+		return
 
+	_interromper_transmissao_interna(false)
+	_garantir_bus_radio()
+
+	if musica_programacao == null and ResourceLoader.exists(CAMINHO_MUSICA_DIA):
+		musica_programacao = load(CAMINHO_MUSICA_DIA) as AudioStream
+	if musica_programacao == null:
+		push_warning("Radio: Faixa musicaDia não encontrada em %s" % CAMINHO_MUSICA_DIA)
+		return
+
+	_habilitar_loop_stream(musica_programacao)
+
+	if _tween_fade_musica != null and _tween_fade_musica.is_valid():
+		_tween_fade_musica.kill()
+
+	_modo_programacao_musical = true
+	_encerrando_musica = false
+	_programacao_ja_iniciada_hoje = true
+	bloquear_desligamento_manual = false
+	interacao_ativa = true
+	prompt_interacao = "Desligar Rádio (Tocando programação musical)"
+
+	audio_player.bus = BUS_RADIO
+	audio_player.max_distance = 0.0
+	audio_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	audio_player.unit_size = unit_size_musica_programacao
+	audio_player.attenuation_filter_cutoff_hz = 2800.0
+	audio_player.attenuation_filter_db = -14.0
+	audio_player.max_db = 3.0
+	audio_player.pitch_scale = 1.0
+	audio_player.volume_db = volume_musica_programacao_db
+	audio_player.stream = musica_programacao
+	audio_player.play()
+
+	if _static_player != null and is_instance_valid(_static_player):
+		_static_player.bus = BUS_RADIO
+		_static_player.volume_db = -28.0
+		if ativar_chiado_sutil_musica and _static_player.stream != null:
+			_static_player.play()
+
+	_atualizar_feedback_visual_radio()
+	programacao_musical_iniciada.emit()
+	print("Rádio: Programação musical do dia iniciada (alcance global na fazenda).")
+
+
+func parar_musica_programacao_suave(duracao: float = -1.0) -> void:
+	if not _modo_programacao_musical:
+		return
+
+	var tempo_fade := duracao if duracao >= 0.0 else duracao_fade_parada_musica
+	if tempo_fade <= 0.05 or DisplayServer.get_name() == "headless" or not is_inside_tree():
+		_encerrar_musica_programacao_imediato(true)
+		return
+
+	_encerrando_musica = true
+	if _tween_fade_musica != null and _tween_fade_musica.is_valid():
+		_tween_fade_musica.kill()
+
+	_tween_fade_musica = create_tween().set_parallel(true)
+	if audio_player != null and audio_player.playing:
+		_tween_fade_musica.tween_property(audio_player, "volume_db", -48.0, tempo_fade).set_trans(Tween.TRANS_SINE)
+	if _static_player != null and is_instance_valid(_static_player) and _static_player.playing:
+		_tween_fade_musica.tween_property(_static_player, "volume_db", -52.0, tempo_fade).set_trans(Tween.TRANS_SINE)
+	_tween_fade_musica.chain().tween_callback(func() -> void:
+		_encerrar_musica_programacao_imediato(true)
+	)
+
+
+func _encerrar_musica_programacao_imediato(tocar_estalo: bool) -> void:
+	var estava_tocando := _modo_programacao_musical
+	_modo_programacao_musical = false
+	_encerrando_musica = false
+	if _tween_fade_musica != null and _tween_fade_musica.is_valid():
+		_tween_fade_musica.kill()
+
+	if audio_player != null and estava_tocando:
+		audio_player.stop()
+		audio_player.stream = null
+	if _static_player != null and is_instance_valid(_static_player):
+		_static_player.stop()
+
+	_restaurar_configuracao_audio_padrao()
+	if estava_tocando:
+		prompt_interacao = "Sintonizar Rádio"
+		_atualizar_feedback_visual_radio()
+		if tocar_estalo and is_inside_tree():
+			BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
+		programacao_musical_encerrada.emit()
+
+
+func _habilitar_loop_stream(stream: AudioStream) -> void:
+	if stream is AudioStreamWAV:
+		var wav := stream as AudioStreamWAV
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		if wav.loop_end <= 0 and wav.mix_rate > 0:
+			var amostras := roundi(wav.get_length() * float(wav.mix_rate))
+			if amostras > 0:
+				wav.loop_end = amostras
+	elif stream is AudioStreamMP3:
+		(stream as AudioStreamMP3).loop = true
+	elif stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+
+
+func parar_radio() -> void:
+	var estava_ativo := esta_transmitindo() or _modo_programacao_musical or (audio_player != null and audio_player.playing)
+	_encerrar_musica_programacao_imediato(false)
+	_interromper_transmissao_interna(true)
+	_restaurar_configuracao_audio_padrao()
+	_atualizar_feedback_visual_radio()
+	if estava_ativo:
+		if is_inside_tree():
+			BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
+		print("Rádio desligado.")
 
 
 func tocar_transmissao_madrugada() -> void:
 	inicializar_radio()
+	_encerrar_musica_programacao_imediato(false)
 	_interromper_transmissao_interna(false)
+	_restaurar_configuracao_audio_padrao()
 	if audio_player == null:
 		return
 
@@ -300,6 +614,10 @@ func tocar_estatica_direcional(zona: String) -> void:
 	print("Rádio: Estática direcional indicando atividade perto de ", zona)
 
 func _executar_interacao(_jogador: Node3D) -> void:
+	if _modo_programacao_musical:
+		parar_radio()
+		return
+
 	if esta_transmitindo() or (audio_player != null and audio_player.playing):
 		if bloquear_desligamento_manual:
 			if GameManager.instance != null and DisplayServer.get_name() != "headless":
@@ -318,12 +636,34 @@ func _executar_interacao(_jogador: Node3D) -> void:
 				gerente.mostrar_pensamento("Estática curta no rádio... o ruído parece vir perto de %s." % setor, 3.8)
 			return
 
-	BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
+	if gerente != null and gerente.horario_atual < 2 and not gerente.evento_madrugada_ativo and _programacao_ja_iniciada_hoje:
+		if is_inside_tree():
+			BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
+		iniciar_musica_programacao()
+		return
+
+	if is_inside_tree():
+		BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
 	if gerente != null and DisplayServer.get_name() != "headless":
 		gerente.mostrar_pensamento("Apenas um chiado calmo na frequência local.", 3.0)
 
 
 func _process(delta: float) -> void:
+	_tempo_pulso_visual += delta
+	_atualizar_feedback_visual_radio()
+
+	if _luz_indicadora != null and is_instance_valid(_luz_indicadora) and _luz_indicadora.visible:
+		_luz_indicadora.light_energy = 0.42 + 0.12 * sin(_tempo_pulso_visual * 5.2)
+
+	if _modo_programacao_musical:
+		if audio_player != null and not _encerrando_musica:
+			var pos_ouvinte := _obter_posicao_ouvinte()
+			if pos_ouvinte != Vector3.INF:
+				var dist := global_position.distance_to(pos_ouvinte)
+				var boost_distancia := clampf(maxf(0.0, dist - 32.0) * 0.14, 0.0, 7.0)
+				audio_player.volume_db = volume_musica_programacao_db + boost_distancia
+		return
+
 	if _modo_audio_legado:
 		if audio_player != null and not audio_player.playing:
 			if repetir_transmissao:
@@ -447,6 +787,7 @@ func _concluir_ciclo_boletim() -> void:
 		_estado = EstadoTransmissao.INATIVO
 		bloquear_desligamento_manual = false
 		prompt_interacao = "Sintonizar Rádio"
+		_atualizar_feedback_visual_radio()
 		transmissao_finalizada.emit()
 
 

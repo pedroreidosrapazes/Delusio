@@ -135,6 +135,7 @@ func _testar_fluxo_completo_dia1(gerente: GameManager, hud: HUD, player: Player,
 
 	var raio := gerente.obter_raio_localizador()
 	_verificar(raio != null and not raio.visible, "RaioLocalizador deve permanecer oculto durante a introdução antes de guardar o caderno.")
+	_verificar(radio == null or not radio.esta_tocando_musica_programacao(), "Programação musical não deve iniciar antes de guardar o caderno.")
 
 	# 4. Etapa 1 (Abrir caderno) e Etapa 2 (Fechar caderno)
 	hud.alternar_lista_tarefas()
@@ -148,6 +149,18 @@ func _testar_fluxo_completo_dia1(gerente: GameManager, hud: HUD, player: Player,
 	_verificar(hud.caderno_habilitado, "Caderno deve permanecer liberado livremente após o tutorial.")
 	_verificar(gerente.obter_id_tarefa_atual() == "pegar_foice", "Após fechar o caderno, primeira tarefa ativa deve ser 'pegar_foice'.")
 	_verificar(raio != null and raio.visible, "RaioLocalizador deve ativar assim que o caderno for fechado.")
+	if radio != null:
+		_verificar(radio.esta_tocando_musica_programacao(), "Rádio deve iniciar programação musical (musicaDia) após fechar o caderno.")
+		_verificar(not radio.esta_transmitindo(), "Programação musical não deve acionar legendas de transmissão falada.")
+		_verificar(radio.audio_player != null and radio.audio_player.bus == &"Radio", "Áudio da programação musical deve usar o bus 'Radio'.")
+		_verificar(AudioServer.get_bus_index(&"Radio") != -1, "AudioBus 'Radio' deve existir no AudioServer.")
+		_verificar(radio.audio_player != null and is_zero_approx(radio.audio_player.max_distance), "max_distance deve ser 0.0 durante musicaDia para alcance global na fazenda.")
+		_verificar(radio.audio_player != null and radio.audio_player.stream != null and radio.audio_player.stream.resource_path == "res://assets/audio/musicaDia.wav", "Faixa musicaDia.wav deve estar carregada no rádio.")
+		_verificar(radio.prompt_interacao == "Desligar Rádio (Tocando programação musical)", "Prompt do rádio deve indicar programação musical.")
+		var luz_ind := radio.get_node_or_null("LuzIndicadoraRadio") as OmniLight3D
+		var part_som := radio.get_node_or_null("ParticulasOndasRadio") as CPUParticles3D
+		_verificar(luz_ind != null and luz_ind.visible, "Luz indicadora diegética do rádio deve acender durante a música.")
+		_verificar(part_som != null and part_som.emitting, "Partículas retrô do rádio devem emitir durante a música.")
 
 
 func _testar_sequencia_tarefas_e_raio_localizador(mundo: Node3D, gerente: GameManager, hud: HUD, player: Player) -> void:
@@ -254,12 +267,14 @@ func _testar_sequencia_tarefas_e_raio_localizador(mundo: Node3D, gerente: GameMa
 	_verificar(gerente.obter_id_tarefa_atual() == "consertar_caixa_agua", "Passo 7 ativo deve ser 'consertar_caixa_agua'.")
 	_verificar(raio.visible and raio.obter_alvo_atual() == caixa, "RaioLocalizador deve mover para ConsertarCaixaAgua.")
 
-	# Passo 7: Consertar caixa d'água -> fim da fila -> desativa raio -> noite -> cama liberada
+	# Passo 7: Consertar caixa d'água -> fim da fila -> desativa raio -> noite -> cama liberada -> para música do rádio
 	player.adicionar_item(&"silver_tape", 1)
 	caixa._executar_interacao(player)
 	_verificar(gerente.tarefas_concluidas >= gerente.tarefas_totais, "Todas as 7 tarefas devem estar concluídas.")
 	_verificar(not raio.visible, "RaioLocalizador deve ser desativado após concluir a última tarefa.")
 	_verificar(gerente.horario_atual == 2, "Ambiente deve transicionar para Noite (horario_atual = 2) após última tarefa.")
+	var radio := gerente.radio as Radio
+	_verificar(radio == null or not radio.esta_tocando_musica_programacao(), "Programação musical do rádio deve parar ao concluir todas as tarefas e anoitecer.")
 
 	# Fecha portas para testar dormir na cama
 	for p in get_nodes_in_group("portas"):
