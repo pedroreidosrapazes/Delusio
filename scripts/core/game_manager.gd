@@ -83,6 +83,15 @@ var _radio_ouvido_hoje: bool = false
 var _tempo_sem_progresso: float = 0.0
 var _dica_inatividade_exibida: bool = false
 var evento_madrugada_ativo: bool = false
+var _etapa_narrativa_madrugada: int = 0
+var _tempo_acordou_madrugada_ms: int = 0
+var _tempo_ultima_etapa_madrugada_ms: int = 0
+var _player_na_sala_madrugada: bool = false
+var _player_perto_porta_madrugada: bool = false
+var _porta_na_tela_madrugada: bool = false
+var _area_sala_madrugada: Area3D = null
+var _area_aprox_porta_madrugada: Area3D = null
+var _notificador_porta_madrugada: VisibleOnScreenNotifier3D = null
 var _pensamento_inicial_pendente: String = ""
 var _lanterna_liberada_neste_ciclo: bool = false
 var _radio_iniciado_no_dia: bool = false
@@ -436,6 +445,7 @@ func processar_tempo_dia(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	processar_tempo_dia(delta)
+	_processar_gatilhos_madrugada()
 
 
 func iniciar_novo_dia() -> void:
@@ -838,11 +848,11 @@ func atualizar_hud() -> void:
 	if evento_madrugada_ativo:
 		var estado_madrugada := _obter_estado_portas_dormir()
 		if estado_madrugada["entrada_aberta"]:
-			msg = "Verifique o rádio, examine a soleira e feche a porta."
+			msg = "Verifique a corrente de ar e feche a porta de entrada."
 		elif estado_madrugada["quarto_aberta"]:
 			msg = _mensagem_portas_abertas(estado_madrugada)
 		else:
-			msg = "Porta trancada. Volte para a cama e durma."
+			msg = "Porta fechada. Volte para a cama e durma."
 	elif intro_dia1 != null and intro_dia1.esta_ativa_no_dia_1():
 		match intro_dia1.etapa_atual:
 			IntroDia1Controller.Etapa.AGUARDANDO_PILULAS:
@@ -919,17 +929,147 @@ func iniciar_evento_madrugada() -> void:
 
 	_atualizar_raio_localizador()
 	atualizar_hud()
-	if DisplayServer.get_name() != "headless":
-		mostrar_pensamento("Que barulho é esse...? Eu desliguei o rádio antes de dormir.", 4.0)
+	_etapa_narrativa_madrugada = 0
+	_tempo_acordou_madrugada_ms = Time.get_ticks_msec()
+	_tempo_ultima_etapa_madrugada_ms = _tempo_acordou_madrugada_ms
+	_player_na_sala_madrugada = false
+	_player_perto_porta_madrugada = false
+	_porta_na_tela_madrugada = false
+	_configurar_gatilhos_madrugada_porta()
+	mostrar_pensamento("Que frio é esse...? Tem uma corrente de ar vindo da sala.", 4.5)
 
 
 func ao_fechar_porta_madrugada() -> void:
 	if not evento_madrugada_ativo:
 		return
 	if not _existem_portas_abertas():
-		if DisplayServer.get_name() != "headless":
-			mostrar_pensamento("Porta trancada. Preciso voltar a dormir.", 3.5)
+		_etapa_narrativa_madrugada = 3
+		_desativar_gatilhos_madrugada()
+		mostrar_pensamento("Deve ter sido só o vento forte da madrugada. É isso... foi só o vento. Preciso voltar a dormir.", 4.8)
 	atualizar_hud()
+
+
+func _configurar_gatilhos_madrugada_porta() -> void:
+	var porta := _obter_porta_principal()
+	if porta == null or not is_instance_valid(porta) or not (porta is Node3D):
+		return
+	var porta_3d := porta as Node3D
+
+	# 1. Notificador visual na porta de entrada para detectar quando o jogador olhar para a porta aberta
+	if _notificador_porta_madrugada == null or not is_instance_valid(_notificador_porta_madrugada):
+		_notificador_porta_madrugada = porta_3d.get_node_or_null("NotificadorPortaMadrugada") as VisibleOnScreenNotifier3D
+	if _notificador_porta_madrugada == null:
+		_notificador_porta_madrugada = VisibleOnScreenNotifier3D.new()
+		_notificador_porta_madrugada.name = "NotificadorPortaMadrugada"
+		_notificador_porta_madrugada.aabb = AABB(Vector3(-0.6, -1.0, -0.4), Vector3(1.2, 2.2, 0.8))
+		porta_3d.add_child(_notificador_porta_madrugada)
+		_notificador_porta_madrugada.screen_entered.connect(func() -> void: _porta_na_tela_madrugada = true)
+		_notificador_porta_madrugada.screen_exited.connect(func() -> void: _porta_na_tela_madrugada = false)
+	_porta_na_tela_madrugada = _notificador_porta_madrugada.is_on_screen()
+
+	# 2. Area3D na saída do quarto / sala para perceber a porta aberta ao entrar na sala
+	var pos_sala := porta_3d.global_position + Vector3(0.0, 0.0, -2.8)
+	var casa := get_tree().current_scene.get_node_or_null("Casa _final-col") as Node3D if (get_tree() != null and get_tree().current_scene != null) else null
+	if casa != null:
+		var dir_interior := casa.global_position - porta_3d.global_position
+		dir_interior.y = 0.0
+		if dir_interior.length_squared() > 0.01:
+			pos_sala = porta_3d.global_position + dir_interior.normalized() * 2.8
+	if _area_sala_madrugada == null or not is_instance_valid(_area_sala_madrugada):
+		_area_sala_madrugada = _criar_area_gatilho_madrugada("AreaSalaPortaMadrugada", 2.6, pos_sala)
+		_area_sala_madrugada.body_entered.connect(func(body: Node3D) -> void:
+			if body != null and body.is_in_group("player"):
+				_player_na_sala_madrugada = true
+		)
+	else:
+		_area_sala_madrugada.global_position = pos_sala
+		_area_sala_madrugada.monitoring = true
+
+	# 3. Area3D próxima à porta de entrada para checar a ausência de arrombamento
+	if _area_aprox_porta_madrugada == null or not is_instance_valid(_area_aprox_porta_madrugada):
+		_area_aprox_porta_madrugada = _criar_area_gatilho_madrugada("AreaAproximacaoPortaMadrugada", 2.15, porta_3d.global_position)
+		_area_aprox_porta_madrugada.body_entered.connect(func(body: Node3D) -> void:
+			if body != null and body.is_in_group("player"):
+				_player_perto_porta_madrugada = true
+		)
+	else:
+		_area_aprox_porta_madrugada.global_position = porta_3d.global_position
+		_area_aprox_porta_madrugada.monitoring = true
+
+
+func _criar_area_gatilho_madrugada(nome_area: String, raio: float, pos_global: Vector3) -> Area3D:
+	var area := Area3D.new()
+	area.name = nome_area
+	area.collision_layer = 0
+	area.collision_mask = 0xFFFFFFFF
+	area.monitorable = false
+	area.monitoring = true
+	var col := CollisionShape3D.new()
+	col.name = "CollisionShape3D"
+	var esfera := SphereShape3D.new()
+	esfera.radius = raio
+	col.shape = esfera
+	area.add_child(col)
+	var pai: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else self
+	pai.add_child(area)
+	area.global_position = pos_global
+	return area
+
+
+func _desativar_gatilhos_madrugada() -> void:
+	if _area_sala_madrugada != null and is_instance_valid(_area_sala_madrugada):
+		_area_sala_madrugada.monitoring = false
+	if _area_aprox_porta_madrugada != null and is_instance_valid(_area_aprox_porta_madrugada):
+		_area_aprox_porta_madrugada.monitoring = false
+	_porta_na_tela_madrugada = false
+	_player_na_sala_madrugada = false
+	_player_perto_porta_madrugada = false
+
+
+func _processar_gatilhos_madrugada() -> void:
+	if not evento_madrugada_ativo or jogo_encerrado or em_pesadelo or _etapa_narrativa_madrugada >= 2:
+		return
+	var porta := _obter_porta_principal()
+	if porta == null or not is_instance_valid(porta) or not (porta is Node3D):
+		return
+	if ("esta_aberta" in porta) and not bool(porta.esta_aberta):
+		return
+	var player_node := get_tree().get_first_node_in_group("player") as Node3D if get_tree() != null else null
+	if player_node == null:
+		return
+
+	var porta_3d := porta as Node3D
+	var dist_xz := Vector2(player_node.global_position.x, player_node.global_position.z).distance_to(
+		Vector2(porta_3d.global_position.x, porta_3d.global_position.z)
+	)
+	if not _player_na_sala_madrugada and _area_sala_madrugada != null and is_instance_valid(_area_sala_madrugada) and _area_sala_madrugada.monitoring:
+		if _area_sala_madrugada.overlaps_body(player_node) or Vector2(player_node.global_position.x, player_node.global_position.z).distance_to(Vector2(_area_sala_madrugada.global_position.x, _area_sala_madrugada.global_position.z)) <= 2.4:
+			_player_na_sala_madrugada = true
+	if not _player_perto_porta_madrugada and _area_aprox_porta_madrugada != null and is_instance_valid(_area_aprox_porta_madrugada) and _area_aprox_porta_madrugada.monitoring:
+		if _area_aprox_porta_madrugada.overlaps_body(player_node) or dist_xz <= 2.15:
+			_player_perto_porta_madrugada = true
+	var agora_ms := Time.get_ticks_msec()
+	var tempo_desde_acordar := agora_ms - _tempo_acordou_madrugada_ms
+	var olhando_porta := _porta_na_tela_madrugada
+	if camera_player != null and is_instance_valid(camera_player):
+		var frente_cam := Vector3(-camera_player.global_transform.basis.z.x, 0.0, -camera_player.global_transform.basis.z.z).normalized()
+		var dir_porta := Vector3(porta_3d.global_position.x - camera_player.global_position.x, 0.0, porta_3d.global_position.z - camera_player.global_position.z)
+		if dir_porta.length_squared() > 0.01 and frente_cam.dot(dir_porta.normalized()) >= 0.60:
+			olhando_porta = true
+
+	if _etapa_narrativa_madrugada == 0:
+		if _player_na_sala_madrugada or (_player_perto_porta_madrugada and dist_xz <= 2.2) or (olhando_porta and tempo_desde_acordar >= 1800):
+			_etapa_narrativa_madrugada = 1
+			_tempo_ultima_etapa_madrugada_ms = agora_ms
+			mostrar_pensamento("A porta está aberta... Eu tranquei antes de dormir. Será que alguém entrou aqui?", 4.5)
+			return
+
+	var delay_etapa_2_ms := 0 if DisplayServer.get_name() == "headless" else 1600
+	if _etapa_narrativa_madrugada == 1:
+		if (_player_perto_porta_madrugada or dist_xz <= 2.15) and (agora_ms - _tempo_ultima_etapa_madrugada_ms >= delay_etapa_2_ms):
+			_etapa_narrativa_madrugada = 2
+			_tempo_ultima_etapa_madrugada_ms = agora_ms
+			mostrar_pensamento("Nada foi mexido e a fechadura não está arrombada... Ninguém entrou.", 4.5)
 
 
 func _coletar_portas_casa() -> Array[Node]:
@@ -1095,6 +1235,7 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 
 		var era_madrugada := evento_madrugada_ativo
 		evento_madrugada_ativo = false
+		_desativar_gatilhos_madrugada()
 		if radio and radio.has_method("parar_radio"):
 			radio.parar_radio()
 		print("Você dormiu em segurança...")

@@ -3,6 +3,9 @@ extends Interactable
 
 ## Porta interativa com sincronização de animações via AnimationPlayer e RayCast.
 
+signal porta_aberta(porta: PortaEntrada)
+signal porta_fechada(porta: PortaEntrada)
+
 @export_category("Configurações de Animação")
 @export var animation_player: AnimationPlayer
 @export var animacao_abrir: String = ""
@@ -219,6 +222,7 @@ func abrir_porta(jogador: Node3D = null) -> void:
 			return
 		_limpar_excecao_colisao_jogador()
 		animando = false
+		porta_aberta.emit(self)
 	else:
 		push_warning("PortaEntrada: Nenhuma animação de abertura encontrada para '%s'." % animacao_abrir)
 
@@ -256,6 +260,7 @@ func fechar_porta() -> void:
 	if not is_inside_tree():
 		return
 	esta_aberta = false
+	porta_fechada.emit(self)
 	if GameManager.instance != null:
 		if GameManager.instance.has_method("ao_fechar_porta_madrugada"):
 			GameManager.instance.ao_fechar_porta_madrugada()
