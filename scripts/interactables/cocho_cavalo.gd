@@ -4,6 +4,7 @@ extends Interactable
 ## Objeto interativo do cocho dos animais.
 
 @export var id_tarefa: String = "alimentar_gado"
+@export var nome_exibicao: String = "Alimentar animais"
 var ja_usado: bool = false
 
 
@@ -20,6 +21,14 @@ func pode_interagir() -> bool:
 func _ready() -> void:
 	prompt_interacao = "Alimentar Animais"
 	add_to_group("tarefas")
+
+
+func interagir(jogador: Node3D = null) -> void:
+	if not pode_interagir():
+		return
+	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
+		return
+	super.interagir(jogador)
 
 
 func _executar_interacao(_jogador: Node3D) -> void:

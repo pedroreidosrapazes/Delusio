@@ -4,6 +4,9 @@ extends Control
 ## Painel retrátil de Lista de Tarefas sobre o Caderno Dobrado 3D (acionado pela tecla X).
 ## Sobe a partir da borda inferior esquerda da tela com texto em tinta escura alinhado à página.
 
+signal caderno_aberto()
+signal caderno_fechado()
+
 const CENA_CADERNO_DOBRADO: PackedScene = preload("res://assets/ui/caderno_dobrado_tasks.glb")
 const POS_X_BASE := 30.0
 const LARGURA_CADERNO := 316.0
@@ -149,7 +152,7 @@ func _construir_interface() -> void:
 	_lista_container.name = "ItensTarefas"
 	_lista_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_lista_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_lista_container.add_theme_constant_override("separation", 7)
+	_lista_container.add_theme_constant_override("separation", 3)
 	vbox.add_child(_lista_container)
 
 	var sep_rodape := HSeparator.new()
@@ -205,6 +208,7 @@ func abrir() -> void:
 		if _pivot_caderno != null:
 			_pivot_caderno.rotation_degrees = Vector3.ZERO
 		modulate.a = 1.0
+		caderno_aberto.emit()
 		return
 
 	if is_inside_tree():
@@ -222,9 +226,11 @@ func abrir() -> void:
 	_tween_visibilidade.tween_property(_cartao_caderno, "rotation_degrees", 0.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	if _pivot_caderno != null:
 		_tween_visibilidade.tween_property(_pivot_caderno, "rotation_degrees:x", 0.0, 0.30).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	caderno_aberto.emit()
 
 
 func fechar() -> void:
+	var estava_aberto := _aberta
 	_aberta = false
 	if _tween_visibilidade and _tween_visibilidade.is_valid():
 		_tween_visibilidade.kill()
@@ -232,6 +238,8 @@ func fechar() -> void:
 	if DisplayServer.get_name() == "headless":
 		modulate.a = 0.0
 		visible = false
+		if estava_aberto:
+			caderno_fechado.emit()
 		return
 
 	if is_inside_tree():
@@ -250,6 +258,8 @@ func fechar() -> void:
 		if not _aberta:
 			visible = false
 	)
+	if estava_aberto:
+		caderno_fechado.emit()
 
 
 func atualizar_lista() -> void:
@@ -289,7 +299,14 @@ func atualizar_lista() -> void:
 		_lista_container.add_child(vazio)
 	else:
 		for item in itens:
-			_adicionar_linha_tarefa(item["nome"], item["concluida"])
+			_adicionar_linha_tarefa(
+				str(item.get("nome", "")),
+				bool(item.get("concluida", false)),
+				bool(item.get("ativa", false)),
+				bool(item.get("bloqueada", false))
+			)
+
+	_adicionar_secao_observacoes(gerente)
 
 	if totais > 0 and concluidas >= totais:
 		if gerente != null and gerente.exigir_conclusao_vigilia_para_dormir and gerente.modo_noturno == GameManager.ModoNoturno.VIGILIA_DOMESTICA and not gerente.vigilia_concluida:
@@ -299,12 +316,21 @@ func atualizar_lista() -> void:
 			_label_rodape.text = "» Tudo pronto! Volte e durma na cama."
 			_label_rodape.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_ERVA)
 	else:
+		var nome_ativa: String = gerente.obter_nome_tarefa_atual() if (gerente != null and gerente.has_method("obter_nome_tarefa_atual")) else ""
 		var restantes: int = maxi(0, totais - concluidas)
-		_label_rodape.text = "Pendentes: %d de %d  |  [X] Ocultar" % [restantes, totais]
+		if not nome_ativa.is_empty():
+			_label_rodape.text = "Atual (%d/%d): %s" % [mini(concluidas + 1, totais), totais, nome_ativa]
+		else:
+			_label_rodape.text = "Pendentes: %d de %d  |  [X] Ocultar" % [restantes, totais]
 		_label_rodape.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
 
 
 func _coletar_tarefas_do_dia() -> Array[Dictionary]:
+	if GameManager.instance != null and GameManager.instance.has_method("obter_lista_tarefas_ordenadas"):
+		var ordenadas := GameManager.instance.obter_lista_tarefas_ordenadas()
+		if not ordenadas.is_empty():
+			return ordenadas
+
 	var resultado: Array[Dictionary] = []
 	var tree := get_tree()
 	if tree == null:
@@ -326,33 +352,134 @@ func _coletar_tarefas_do_dia() -> Array[Dictionary]:
 		elif "ja_usado" in no:
 			feita = bool(no.get("ja_usado"))
 
-		resultado.append({"nome": nome, "concluida": feita})
+		resultado.append({"nome": nome, "concluida": feita, "ativa": false, "bloqueada": false})
 
 	return resultado
 
 
-func _adicionar_linha_tarefa(nome: String, concluida: bool) -> void:
+func _adicionar_linha_tarefa(nome: String, concluida: bool, ativa: bool = false, bloqueada: bool = false) -> void:
+	var linha := HBoxContainer.new()
+	linha.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	linha.add_theme_constant_override("separation", 5)
+	_lista_container.add_child(linha)
+
+	var marcador := Label.new()
+	marcador.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	marcador.add_theme_font_size_override("font_size", 11)
+	if concluida:
+		marcador.text = "[ X ]"
+		marcador.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_ERVA)
+	elif ativa:
+		marcador.text = "» [  ]"
+		marcador.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_VERMELHO)
+	elif bloqueada:
+		marcador.text = "[ · ]"
+		marcador.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
+	else:
+		marcador.text = "[   ]"
+		marcador.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_VERMELHO)
+	linha.add_child(marcador)
+
+	var rotulo := RichTextLabel.new()
+	rotulo.bbcode_enabled = true
+	rotulo.fit_content = true
+	rotulo.scroll_active = false
+	rotulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rotulo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rotulo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rotulo.add_theme_font_size_override("normal_font_size", 11)
+	rotulo.add_theme_font_size_override("bold_font_size", 11)
+	if concluida:
+		rotulo.add_theme_color_override("default_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
+		rotulo.text = "[s]%s[/s]" % nome
+	elif ativa:
+		rotulo.add_theme_color_override("default_color", TemaSurvivalHorror.COR_PAPEL_VERMELHO)
+		rotulo.text = "[b]%s[/b]" % nome
+	elif bloqueada:
+		rotulo.add_theme_color_override("default_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
+		rotulo.text = nome
+	else:
+		rotulo.add_theme_color_override("default_color", TemaSurvivalHorror.COR_PAPEL_TINTA)
+		rotulo.text = nome
+	linha.add_child(rotulo)
+
+
+func _ao_misterio_atualizado() -> void:
+	if _aberta:
+		atualizar_lista()
+
+
+func _adicionar_secao_observacoes(gerente: GameManager) -> void:
+	if gerente == null or not ("gerenciador_misterio" in gerente) or gerente.gerenciador_misterio == null:
+		return
+	var gm := gerente.gerenciador_misterio
+	if not gm.misterio_atualizado.is_connected(_ao_misterio_atualizado):
+		gm.misterio_atualizado.connect(_ao_misterio_atualizado)
+
+	var sep := HSeparator.new()
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	TemaSurvivalHorror.aplicar_estilo_separador_papel(sep)
+	_lista_container.add_child(sep)
+
+	var cab := Label.new()
+	cab.text = "OBSERVAÇÕES (%d/%d) • %s" % [
+		gm.pistas_descobertas.size(),
+		gm.obter_total_pistas_catalogo(),
+		gm.obter_rotulo_lucidez()
+	]
+	cab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cab.add_theme_font_size_override("font_size", 11)
+	cab.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_AMBAR)
+	_lista_container.add_child(cab)
+
+	if gm.anomalias_do_dia.is_empty():
+		var vazio := Label.new()
+		vazio.text = "Nenhum sinal anotado hoje."
+		vazio.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vazio.add_theme_font_size_override("font_size", 11)
+		vazio.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
+		_lista_container.add_child(vazio)
+		return
+
+	for item in gm.anomalias_do_dia:
+		var investigada := bool(item.get("investigada", false))
+		var avistada := bool(item.get("avistada_janela", false))
+		var titulo_item := str(item.get("titulo", "Sinal"))
+		var setor_item := str(item.get("setor", "pátio"))
+		var texto_obs := "Algo fora do lugar lá fora"
+		var prefixo := "[ · ]"
+		var cor_pref := TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE
+		if investigada:
+			prefixo = "[ ✓ ]"
+			texto_obs = titulo_item
+			cor_pref = TemaSurvivalHorror.COR_PAPEL_ERVA
+		elif avistada:
+			prefixo = "[ ? ]"
+			texto_obs = "Sinal perto de %s" % setor_item
+			cor_pref = TemaSurvivalHorror.COR_PAPEL_AMBAR
+		_adicionar_linha_observacao(prefixo, texto_obs, cor_pref, investigada)
+
+
+func _adicionar_linha_observacao(prefixo: String, texto: String, cor_pref: Color, concluida: bool) -> void:
 	var linha := HBoxContainer.new()
 	linha.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	linha.add_theme_constant_override("separation", 6)
 	_lista_container.add_child(linha)
 
 	var marcador := Label.new()
-	marcador.text = "[ X ]" if concluida else "[   ]"
+	marcador.text = prefixo
 	marcador.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	marcador.add_theme_font_size_override("font_size", 12)
-	marcador.add_theme_color_override(
-		"font_color",
-		TemaSurvivalHorror.COR_PAPEL_ERVA if concluida else TemaSurvivalHorror.COR_PAPEL_VERMELHO
-	)
+	marcador.add_theme_font_size_override("font_size", 11)
+	marcador.add_theme_color_override("font_color", cor_pref)
 	linha.add_child(marcador)
 
 	var rotulo := Label.new()
-	rotulo.text = nome
+	rotulo.text = texto
 	rotulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rotulo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rotulo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rotulo.add_theme_font_size_override("font_size", 12)
+	rotulo.add_theme_font_size_override("font_size", 11)
 	rotulo.add_theme_color_override(
 		"font_color",
 		TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE if concluida else TemaSurvivalHorror.COR_PAPEL_TINTA

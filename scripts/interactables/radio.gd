@@ -111,6 +111,7 @@ var _em_falha_sinal: bool = false
 var _falha_pendente: bool = false
 var _tempo_falha_restante: float = 0.0
 var _pos_char_falha: int = 0
+var bloquear_desligamento_manual: bool = false
 
 
 var ultima_zona_estatica: String = ""
@@ -300,9 +301,26 @@ func tocar_estatica_direcional(zona: String) -> void:
 
 func _executar_interacao(_jogador: Node3D) -> void:
 	if esta_transmitindo() or (audio_player != null and audio_player.playing):
+		if bloquear_desligamento_manual:
+			if GameManager.instance != null and DisplayServer.get_name() != "headless":
+				GameManager.instance.mostrar_pensamento("Preciso ouvir o boletim até o fim.", 2.8)
+			return
 		parar_radio()
-	else:
-		print("Rádio indisponível fora do horário de transmissão.")
+		return
+
+	var gerente := GameManager.instance
+	if gerente != null and ("gerenciador_misterio" in gerente) and gerente.gerenciador_misterio != null:
+		var dica: Dictionary = gerente.gerenciador_misterio.obter_dica_radio_sinal()
+		if not dica.is_empty():
+			var setor := str(dica.get("setor", "pátio"))
+			tocar_estatica_direcional(setor)
+			if DisplayServer.get_name() != "headless":
+				gerente.mostrar_pensamento("Estática curta no rádio... o ruído parece vir perto de %s." % setor, 3.8)
+			return
+
+	BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
+	if gerente != null and DisplayServer.get_name() != "headless":
+		gerente.mostrar_pensamento("Apenas um chiado calmo na frequência local.", 3.0)
 
 
 func _process(delta: float) -> void:
@@ -427,6 +445,8 @@ func _concluir_ciclo_boletim() -> void:
 		transmissao_finalizada.emit()
 	else:
 		_estado = EstadoTransmissao.INATIVO
+		bloquear_desligamento_manual = false
+		prompt_interacao = "Sintonizar Rádio"
 		transmissao_finalizada.emit()
 
 
@@ -452,6 +472,7 @@ func _interromper_transmissao_interna(emitir_desligado: bool) -> void:
 	_modo_madrugada = false
 	_em_falha_sinal = false
 	_falha_pendente = false
+	prompt_interacao = "Sintonizar Rádio"
 
 	if _tween_fade_voz and _tween_fade_voz.is_valid():
 		_tween_fade_voz.kill()

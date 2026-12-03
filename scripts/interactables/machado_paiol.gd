@@ -5,6 +5,7 @@ extends Interactable
 
 @export var som_pegar: AudioStream
 @export var resetar_todo_dia: bool = true
+@export var id_tarefa: String = "pegar_machado"
 @export var nome_exibicao: String = "Pegar machado no paiol"
 
 var concluida: bool = false
@@ -24,6 +25,8 @@ func _ready() -> void:
 func interagir(jogador: Node3D = null) -> void:
 	if not pode_interagir():
 		return
+	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
+		return
 
 	var player := _resolver_player(jogador)
 	if player != null and player.has_method("equipar_machado"):
@@ -37,10 +40,8 @@ func interagir(jogador: Node3D = null) -> void:
 
 	print("Machado equipado.")
 	if GameManager.instance != null:
-		GameManager.instance.atualizar_hud()
+		GameManager.instance.concluir_tarefa(id_tarefa)
 		GameManager.instance.status_temporario.emit("Machado equipado.")
-		if GameManager.instance.has_method("mostrar_pensamento"):
-			GameManager.instance.mostrar_pensamento("Com esse machado posso rachar a lenha no cepo do quintal.", 3.0)
 	elif player != null and player.has_method("mostrar_aviso"):
 		player.mostrar_aviso("Machado equipado.")
 

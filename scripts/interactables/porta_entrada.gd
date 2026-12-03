@@ -12,6 +12,10 @@ extends Interactable
 @export var abrirPortaEntrada: String = ""
 @export var fecharPortaEntrada: String = ""
 
+@export_category("Bloqueio de Introdução")
+@export var bloqueada: bool = false
+@export var mensagem_bloqueio: String = "Preciso ouvir o rádio antes de sair."
+
 var esta_aberta: bool = false
 var animando: bool = false
 var _token_animacao: int = 0
@@ -32,6 +36,9 @@ func inicializar_porta() -> void:
 	prompt_interacao = "Fechar Porta" if esta_aberta else "Abrir Porta"
 	_resolver_animation_player()
 	_deduzir_animacoes_automaticas()
+	if GameManager.instance != null and GameManager.instance.has_method("deve_bloquear_portas_intro"):
+		if GameManager.instance.deve_bloquear_portas_intro():
+			bloqueada = true
 
 func pode_interagir() -> bool:
 	return super.pode_interagir() and not animando
@@ -99,6 +106,15 @@ func _deduzir_animacoes_automaticas() -> void:
 
 func _executar_interacao(_jogador: Node3D = null) -> void:
 	if animando:
+		return
+
+	if bloqueada:
+		if is_inside_tree():
+			BancoAudioDelusio.tocar_3d(self, &"porta_fechar", global_position, -8.0, 12.0)
+		if GameManager.instance != null:
+			if DisplayServer.get_name() != "headless":
+				GameManager.instance.mostrar_pensamento(mensagem_bloqueio, 3.0)
+			GameManager.instance.status_temporario.emit(mensagem_bloqueio)
 		return
 
 	if _jogador is Player:
@@ -174,6 +190,8 @@ func definir_aberta_instantaneo(aberta: bool) -> void:
 
 
 func abrir_porta(jogador: Node3D = null) -> void:
+	if bloqueada:
+		return
 	if animation_player == null:
 		_resolver_animation_player()
 	if animation_player == null:

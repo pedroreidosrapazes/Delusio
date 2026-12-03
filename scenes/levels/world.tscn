@@ -34,6 +34,8 @@
 [ext_resource type="Script" uid="uid://cwe5w70c6lxuh" path="res://scripts/player/machado_visual.gd" id="41_machado_visual"]
 [ext_resource type="AudioStream" uid="uid://bn5ffireyr8sl" path="res://assets/audio/sfx/sfx_foice_corte.wav" id="42_som_foice_corte"]
 [ext_resource type="AudioStream" uid="uid://mk0yowk8eki1" path="res://assets/audio/sfx/sfx_pegar_ferramenta.wav" id="43_som_pegar_ferramenta"]
+[ext_resource type="Script" path="res://scripts/visual/aplicar_estetica_ps1.gd" id="44_ps1"]
+[ext_resource type="PackedScene" path="res://scenes/props/raio_localizador.tscn" id="45_raio"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.34
@@ -91,13 +93,14 @@ size = Vector3(1.4, 1.5, 0.6)
 
 [node name="World" type="Node3D" unique_id=1853283299]
 
-[node name="GameManager" type="Node" parent="." unique_id=901289966 node_paths=PackedStringArray("label_tarefas", "camera_player", "environment_noite", "radio")]
+[node name="GameManager" type="Node" parent="." unique_id=901289966 node_paths=PackedStringArray("label_tarefas", "camera_player", "environment_noite", "radio", "raio_localizador")]
 script = ExtResource("1_gbfbk")
-tarefas_totais = 4
+tarefas_totais = 7
 label_tarefas = NodePath("../Hud/LabelTarefas")
 camera_player = NodePath("../CharacterBody3D/Camera3D")
 environment_noite = NodePath("../WorldEnvironment")
 radio = NodePath("../Casa _final-col/radio/StaticBody3D")
+raio_localizador = NodePath("../RaioLocalizador")
 
 [node name="CharacterBody3D" type="CharacterBody3D" parent="." unique_id=1632349647 node_paths=PackedStringArray("reticula") groups=["player"]]
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 25.456417, 0.62, 7.1958256)
@@ -297,3 +300,10 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0.571, 60)
 
 [node name="GerenciadorAudioMundo" type="Node" parent="." unique_id=1419871526]
 script = ExtResource("27_audiomundo")
+
+[node name="EsteticaPS1" type="Node" parent="."]
+script = ExtResource("44_ps1")
+pixel_size = 1.0
+vignette_intensity = 0.25
+
+[node name="RaioLocalizador" parent="." instance=ExtResource("45_raio")]

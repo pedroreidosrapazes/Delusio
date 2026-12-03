@@ -45,6 +45,9 @@ var painel_leitura: PainelLeituraDocumento = null
 var _tela_game_over: TelaGameOver = null
 var _label_pensamento: Label = null
 var _tween_pensamento: Tween = null
+var _label_dica_intro: Label = null
+var _tween_dica_intro: Tween = null
+var caderno_habilitado: bool = true
 var _pensamento_pendente_modal: Dictionary = {}
 var _token_status_temp: int = 0
 var _aguardando_banner_noite: bool = false
@@ -63,6 +66,7 @@ func _ready() -> void:
 	_criar_banner_noite()
 	_criar_hotbar()
 	_criar_label_pensamento()
+	_criar_label_dica_intro()
 	_criar_menu_medicamentos()
 	_criar_painel_leitura()
 	_criar_tela_game_over()
@@ -186,10 +190,26 @@ func _criar_painel_lista_tarefas() -> void:
 		_label_dica_lista_tarefas.add_theme_font_size_override("font_size", 12)
 		_label_dica_lista_tarefas.add_theme_color_override("font_color", TemaSurvivalHorror.COR_STATUS_AMBAR)
 		_label_dica_lista_tarefas.text = "[X] Lista de Tarefas"
+		_label_dica_lista_tarefas.visible = caderno_habilitado
 		add_child(_label_dica_lista_tarefas)
 
 
+func definir_caderno_habilitado(habilitado: bool) -> void:
+	caderno_habilitado = habilitado
+	if _label_dica_lista_tarefas != null:
+		_label_dica_lista_tarefas.visible = habilitado and not (GameManager.instance != null and GameManager.instance.em_pesadelo)
+	if not habilitado and _painel_lista_tarefas != null and _painel_lista_tarefas.esta_aberta():
+		_painel_lista_tarefas.fechar()
+
+
+func definir_dica_lateral_caderno_visivel(visivel: bool) -> void:
+	if _label_dica_lista_tarefas != null:
+		_label_dica_lista_tarefas.visible = visivel and caderno_habilitado
+
+
 func alternar_lista_tarefas() -> void:
+	if not caderno_habilitado:
+		return
 	if _painel_lista_tarefas == null:
 		_criar_painel_lista_tarefas()
 	_painel_lista_tarefas.alternar()
@@ -407,6 +427,68 @@ func obter_label_estado_lanterna() -> Label:
 	return _label_estado_lanterna
 
 
+func _criar_label_dica_intro() -> void:
+	if _label_dica_intro != null:
+		return
+	_label_dica_intro = Label.new()
+	_label_dica_intro.name = "LabelDicaIntro"
+	_label_dica_intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label_dica_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label_dica_intro.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_label_dica_intro.offset_left = 140.0
+	_label_dica_intro.offset_right = -140.0
+	_label_dica_intro.offset_top = -196.0
+	_label_dica_intro.offset_bottom = -156.0
+	_label_dica_intro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label_dica_intro.add_theme_font_size_override("font_size", 16)
+	_label_dica_intro.add_theme_color_override("font_color", Color(0.94, 0.92, 0.88, 1.0))
+	_label_dica_intro.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+	_label_dica_intro.add_theme_constant_override("shadow_offset_x", 1)
+	_label_dica_intro.add_theme_constant_override("shadow_offset_y", 1)
+	_label_dica_intro.visible = false
+	_label_dica_intro.modulate.a = 0.0
+	add_child(_label_dica_intro)
+
+
+func mostrar_dica_intro(texto: String, duracao_fade_in: float = 0.25) -> void:
+	if texto.is_empty():
+		return
+	_criar_label_dica_intro()
+	if _label_dica_intro == null:
+		return
+	_label_dica_intro.text = texto
+	_label_dica_intro.visible = true
+	if _tween_dica_intro != null and _tween_dica_intro.is_valid():
+		_tween_dica_intro.kill()
+	if DisplayServer.get_name() == "headless":
+		_label_dica_intro.modulate.a = 1.0
+		return
+	_label_dica_intro.modulate.a = 0.0
+	_tween_dica_intro = create_tween()
+	_tween_dica_intro.tween_property(_label_dica_intro, "modulate:a", 1.0, maxf(0.05, duracao_fade_in))
+
+
+func ocultar_dica_intro(duracao_fade_out: float = 0.45) -> void:
+	if _label_dica_intro == null or not _label_dica_intro.visible:
+		return
+	if _tween_dica_intro != null and _tween_dica_intro.is_valid():
+		_tween_dica_intro.kill()
+	if DisplayServer.get_name() == "headless":
+		_label_dica_intro.modulate.a = 0.0
+		_label_dica_intro.visible = false
+		return
+	_tween_dica_intro = create_tween()
+	_tween_dica_intro.tween_property(_label_dica_intro, "modulate:a", 0.0, maxf(0.05, duracao_fade_out))
+	_tween_dica_intro.tween_callback(func() -> void:
+		if _label_dica_intro != null:
+			_label_dica_intro.visible = false
+	)
+
+
+func obter_label_dica_intro() -> Label:
+	return _label_dica_intro
+
+
 func _criar_label_pensamento() -> void:
 	if _label_pensamento != null:
 		return
@@ -475,6 +557,9 @@ func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
 	_label_pensamento.visible = true
 	if _tween_pensamento != null and _tween_pensamento.is_valid():
 		_tween_pensamento.kill()
+	if DisplayServer.get_name() == "headless":
+		_label_pensamento.modulate.a = 1.0
+		return
 	_label_pensamento.modulate.a = 0.0
 	_tween_pensamento = create_tween()
 	_tween_pensamento.tween_property(_label_pensamento, "modulate:a", 1.0, 0.35)
@@ -586,17 +671,17 @@ func _criar_hotbar() -> void:
 	_barra.anchor_top = 1.0
 	_barra.anchor_bottom = 1.0
 	_barra.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_barra.offset_left = -266.0
-	_barra.offset_right = 266.0
-	_barra.offset_top = -116.0
-	_barra.offset_bottom = -16.0
+	_barra.offset_left = -183.0
+	_barra.offset_right = 183.0
+	_barra.offset_top = -70.0
+	_barra.offset_bottom = -14.0
 	_barra.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_barra.visible = false
 	add_child(_barra)
 
 	var linha := HBoxContainer.new()
 	linha.name = "Slots"
-	linha.add_theme_constant_override("separation", 8)
+	linha.add_theme_constant_override("separation", 6)
 	linha.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_barra.add_child(linha)
 
@@ -605,25 +690,35 @@ func _criar_hotbar() -> void:
 	for indice in Player.HOTBAR_SLOTS:
 		var painel := PanelContainer.new()
 		painel.name = "Slot%d" % (indice + 1)
-		painel.custom_minimum_size = Vector2(82.0, 100.0)
-		painel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		painel.custom_minimum_size = Vector2(56.0, 56.0)
+		painel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		painel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		painel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		painel.add_theme_stylebox_override("panel", _estilo_normal)
 		linha.add_child(painel)
 
-		var conteudo := VBoxContainer.new()
-		conteudo.add_theme_constant_override("separation", 0)
+		var conteudo := Control.new()
+		conteudo.custom_minimum_size = Vector2(52.0, 52.0)
 		conteudo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		painel.add_child(conteudo)
 
 		var numero := Label.new()
 		numero.text = str(indice + 1)
-		numero.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		numero.add_theme_font_size_override("font_size", 14)
+		numero.position = Vector2(3.0, 0.0)
+		numero.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		numero.add_theme_font_size_override("font_size", 10)
+		numero.add_theme_color_override("font_color", Color(0.72, 0.76, 0.82, 0.85))
 		conteudo.add_child(numero)
 
 		var icone := TextureRect.new()
-		icone.custom_minimum_size = Vector2(44.0, 44.0)
+		icone.anchor_left = 0.5
+		icone.anchor_right = 0.5
+		icone.anchor_top = 0.5
+		icone.anchor_bottom = 0.5
+		icone.offset_left = -16.0
+		icone.offset_right = 16.0
+		icone.offset_top = -17.0
+		icone.offset_bottom = 15.0
 		icone.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icone.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icone.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -631,14 +726,31 @@ func _criar_hotbar() -> void:
 
 		var nome_item := Label.new()
 		nome_item.name = "Item"
+		nome_item.anchor_left = 0.0
+		nome_item.anchor_right = 1.0
+		nome_item.anchor_top = 1.0
+		nome_item.anchor_bottom = 1.0
+		nome_item.offset_left = 2.0
+		nome_item.offset_right = -2.0
+		nome_item.offset_top = -13.0
+		nome_item.offset_bottom = 0.0
 		nome_item.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		nome_item.add_theme_font_size_override("font_size", 11)
+		nome_item.clip_text = true
+		nome_item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		nome_item.add_theme_font_size_override("font_size", 9)
 		conteudo.add_child(nome_item)
 
 		var quantidade := Label.new()
 		quantidade.name = "Quantidade"
-		quantidade.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		quantidade.add_theme_font_size_override("font_size", 14)
+		quantidade.anchor_left = 1.0
+		quantidade.anchor_right = 1.0
+		quantidade.offset_left = -22.0
+		quantidade.offset_right = -3.0
+		quantidade.offset_top = 0.0
+		quantidade.offset_bottom = 14.0
+		quantidade.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		quantidade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		quantidade.add_theme_font_size_override("font_size", 10)
 		conteudo.add_child(quantidade)
 		_slots.append({"painel": painel, "icone": icone, "nome": nome_item, "quantidade": quantidade})
 
@@ -718,14 +830,14 @@ func _atualizar_destaque() -> void:
 func _criar_estilo_slot(selecionado: bool) -> StyleBoxFlat:
 	var estilo := StyleBoxFlat.new()
 	estilo.bg_color = Color(0.04, 0.05, 0.07, 0.78)
-	var largura_borda := 3 if selecionado else 1
+	var largura_borda := 2 if selecionado else 1
 	estilo.set_border_width_all(largura_borda)
 	estilo.border_color = Color(1.0, 0.82, 0.34, 1.0) if selecionado else Color(0.7, 0.75, 0.82, 0.7)
-	estilo.set_corner_radius_all(5)
-	estilo.content_margin_left = 4.0
-	estilo.content_margin_right = 4.0
-	estilo.content_margin_top = 3.0
-	estilo.content_margin_bottom = 3.0
+	estilo.set_corner_radius_all(4)
+	estilo.content_margin_left = 2.0
+	estilo.content_margin_right = 2.0
+	estilo.content_margin_top = 2.0
+	estilo.content_margin_bottom = 2.0
 	return estilo
 
 
@@ -968,7 +1080,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if GameManager.instance != null and (GameManager.instance.jogo_encerrado or GameManager.instance.em_pesadelo):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_X:
+		if event.keycode == KEY_X or (InputMap.has_action("caderno_tarefas") and event.is_action_pressed("caderno_tarefas")):
+			if not caderno_habilitado:
+				return
 			if (menu_medicamentos and menu_medicamentos.is_visible_in_tree()) or (painel_leitura and painel_leitura.is_visible_in_tree()) or (_painel_sequencia and _painel_sequencia.is_visible_in_tree()):
 				return
 			alternar_lista_tarefas()

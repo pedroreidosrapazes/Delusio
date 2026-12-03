@@ -846,14 +846,22 @@ func _tentar_rocar_plantacao() -> bool:
 	var ponto_corte := camera.global_position + (-camera.global_transform.basis.z * 1.5)
 
 	var perto_de_plantacao := false
+	var plantacao_pendente_alvo: Node = null
 	for plantacao in plantacoes:
 		if plantacao != null and plantacao.has_method("tem_tufo_no_alcance"):
 			if plantacao.tem_tufo_no_alcance(ponto_corte, 2.2):
 				perto_de_plantacao = true
+				if "concluida" in plantacao and not bool(plantacao.get("concluida")):
+					plantacao_pendente_alvo = plantacao
 				break
 
 	if not perto_de_plantacao:
 		return false
+
+	if plantacao_pendente_alvo != null and GameManager.instance != null:
+		var id_plant := str(plantacao_pendente_alvo.get("id_tarefa")) if ("id_tarefa" in plantacao_pendente_alvo) else "rocar_mato"
+		if not GameManager.instance.verificar_permissao_tarefa(id_plant, true):
+			return false
 
 	if not tem_foice:
 		if GameManager.instance != null and GameManager.instance.has_method("mostrar_pensamento"):

@@ -60,10 +60,14 @@ func notificar_saida_janela(player: Player) -> void:
 	vigilia_janela_encerrada.emit(player)
 
 
-func avaliar_ameacas_externas(player: Player) -> Array[Node3D]:
+func avaliar_ameacas_externas(_player: Player) -> Array[Node3D]:
 	var avistados: Array[Node3D] = []
 	var gerente := GameManager.instance
 	if gerente != null and gerente.has_method("registrar_vigilia_janela"):
 		gerente.registrar_vigilia_janela()
+	if gerente != null and ("gerenciador_misterio" in gerente) and gerente.gerenciador_misterio != null:
+		var obs: String = gerente.gerenciador_misterio.obter_observacao_janela(gerente.horario_atual)
+		if not obs.is_empty() and DisplayServer.get_name() != "headless":
+			gerente.mostrar_pensamento(obs, 4.0)
 
 	return avistados

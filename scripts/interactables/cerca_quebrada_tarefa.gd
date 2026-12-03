@@ -38,10 +38,14 @@ func pode_interagir() -> bool:
 func interagir(jogador: Node3D = null) -> void:
 	if not pode_interagir():
 		return
+	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
+		return
 
 	if jogador != null and jogador.has_method("possui_item"):
 		if not jogador.possui_item(item_necessario, quantidade_necessaria):
 			if GameManager.instance:
+				if DisplayServer.get_name() != "headless":
+					GameManager.instance.mostrar_pensamento("Preciso pegar as tábuas no paiol para consertar a cerca.", 3.2)
 				GameManager.instance.status_temporario.emit("Você precisa das Tábuas (no paiol) para consertar a cerca!")
 			return
 

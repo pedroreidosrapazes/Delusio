@@ -20,6 +20,14 @@ func pode_interagir() -> bool:
 	return super.pode_interagir() and not concluida
 
 
+func interagir(jogador: Node3D = null) -> void:
+	if not pode_interagir():
+		return
+	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
+		return
+	super.interagir(jogador)
+
+
 func _ready() -> void:
 	prompt_interacao = nome_exibicao
 	add_to_group("tarefas")

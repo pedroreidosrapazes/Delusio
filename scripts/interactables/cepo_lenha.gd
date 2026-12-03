@@ -51,6 +51,8 @@ func pode_interagir() -> bool:
 func interagir(jogador: Node3D = null) -> void:
 	if not pode_interagir():
 		return
+	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
+		return
 
 	var player := _resolver_player(jogador)
 

@@ -113,6 +113,9 @@ look_back={
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0
+anti_aliasing/quality/msaa_3d=0
+anti_aliasing/quality/screen_space_aa=0
+anti_aliasing/quality/use_taa=false
 rendering_device/driver.windows="d3d12"
 
 [shader_globals]
