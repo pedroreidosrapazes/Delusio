@@ -189,8 +189,10 @@ func _testar_sequencia_tarefas_e_raio_localizador(mundo: Node3D, gerente: GameMa
 	var regar := mundo.find_child("RegarPlantacao", true, false) as PlantacaoAboborasTarefa
 	var cerca := mundo.find_child("CercaQuebrada", true, false) as CercaQuebradaTarefa
 	var caixa := mundo.find_child("ConsertarCaixaAgua", true, false) as CaixaDaAguaTarefa
-	_verificar(foice != null and plantacao != null and machado != null and cepo != null and regar != null and cerca != null and caixa != null, "Todos os 7 nós de tarefa do Dia 1 devem estar presentes em world.tscn.")
-	if foice == null or plantacao == null or machado == null or cepo == null or regar == null or cerca == null or caixa == null:
+	var lareira := mundo.find_child("Lareira", true, false) as Lareira
+	var pilha_lenha := mundo.find_child("PilhaLenha", true, false) as PilhaLenha
+	_verificar(foice != null and plantacao != null and machado != null and cepo != null and regar != null and cerca != null and caixa != null and lareira != null and pilha_lenha != null, "Todos os 7 nós de tarefa + Lareira + PilhaLenha devem estar presentes em world.tscn.")
+	if foice == null or plantacao == null or machado == null or cepo == null or regar == null or cerca == null or caixa == null or lareira == null or pilha_lenha == null:
 		return
 
 	# 1. Verifica que o raio começa apontando para FoicePaiol
@@ -269,7 +271,7 @@ func _testar_sequencia_tarefas_e_raio_localizador(mundo: Node3D, gerente: GameMa
 	_verificar(gerente.obter_id_tarefa_atual() == "consertar_caixa_agua", "Passo 7 ativo deve ser 'consertar_caixa_agua'.")
 	_verificar(raio.visible and raio.obter_alvo_atual() == caixa, "RaioLocalizador deve mover para ConsertarCaixaAgua.")
 
-	# Passo 7: Consertar caixa d'água -> fim da fila -> desativa raio -> noite -> cama liberada -> para música do rádio
+	# Passo 7: Consertar caixa d'água -> fim da fila -> desativa raio -> noite -> cama exige aquecer lareira
 	player.adicionar_item(&"silver_tape", 1)
 	caixa._executar_interacao(player)
 	_verificar(gerente.tarefas_concluidas >= gerente.tarefas_totais, "Todas as 7 tarefas devem estar concluídas.")
@@ -278,10 +280,16 @@ func _testar_sequencia_tarefas_e_raio_localizador(mundo: Node3D, gerente: GameMa
 	var radio := gerente.radio as Radio
 	_verificar(radio == null or not radio.esta_tocando_musica_programacao(), "Programação musical do rádio deve parar ao concluir todas as tarefas e anoitecer.")
 
-	# Fecha portas para testar dormir na cama
+	# Fecha portas e valida fluxo noturno frio -> pilha de lenha -> lareira -> dormir
 	for p in get_nodes_in_group("portas"):
 		if p is PortaEntrada:
 			(p as PortaEntrada).definir_aberta_instantaneo(false)
 	var dia_antes := gerente.dia_atual
 	gerente.tentar_dormir()
-	_verificar(gerente.dia_atual == dia_antes + 1, "Cama deve estar liberada para dormir após concluir todas as tarefas.")
+	_verificar(gerente.dia_atual == dia_antes and gerente.precisa_aquecer, "Sem lareira acesa, dormir à noite deve bloquear e ativar precisa_aquecer.")
+	pilha_lenha.interagir(player)
+	_verificar(gerente.jogador_com_lenha, "PilhaLenha deve entregar lenha após o gatilho do frio.")
+	lareira.interagir(player)
+	_verificar(gerente.lareira_acesa and lareira.lareira_acesa, "Lareira deve acender após coletar lenha.")
+	gerente.tentar_dormir()
+	_verificar(gerente.dia_atual == dia_antes + 1, "Cama deve estar liberada para dormir após acender a lareira.")

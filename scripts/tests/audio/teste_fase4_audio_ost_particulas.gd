@@ -106,9 +106,9 @@ func _teste_2_main_menu_musica() -> void:
 
 
 func _teste_3_catalogo_46_sfx(mundo: Node3D) -> void:
-	print("--- [3] Teste do BancoAudioDelusio (46 IDs plug-and-play e helpers 2D/3D) ---")
+	print("--- [3] Teste do BancoAudioDelusio (48 IDs plug-and-play e helpers 2D/3D) ---")
 	BancoAudioDelusio.limpar_cache()
-	_verificar(BancoAudioDelusio.IDS_SFX.size() == 46, "IDS_SFX deve conter exatamente 46 IDs (atual: %d)." % BancoAudioDelusio.IDS_SFX.size())
+	_verificar(BancoAudioDelusio.IDS_SFX.size() == 48, "IDS_SFX deve conter exatamente 48 IDs (atual: %d)." % BancoAudioDelusio.IDS_SFX.size())
 
 	for id_sfx in BancoAudioDelusio.IDS_SFX:
 		var stream := BancoAudioDelusio.obter_sfx(id_sfx)
@@ -116,8 +116,8 @@ func _teste_3_catalogo_46_sfx(mundo: Node3D) -> void:
 		if stream is AudioStreamWAV:
 			var wav := stream as AudioStreamWAV
 			_verificar(wav.data.size() > 0, "SFX '&%s' gerou AudioStreamWAV vazio." % String(id_sfx))
-			if id_sfx == &"vazamento_agua_loop":
-				_verificar(wav.loop_mode == AudioStreamWAV.LOOP_FORWARD, "vazamento_agua_loop deve possuir LOOP_FORWARD.")
+			if id_sfx == &"vazamento_agua_loop" or id_sfx == &"lareira_fogo_loop":
+				_verificar(wav.loop_mode == AudioStreamWAV.LOOP_FORWARD, "%s deve possuir LOOP_FORWARD." % String(id_sfx))
 
 	var player_2d := BancoAudioDelusio.tocar_2d(mundo, &"ui_click", -6.0, 0.02)
 	_verificar(player_2d != null, "BancoAudioDelusio.tocar_2d deve criar e retornar AudioStreamPlayer.")

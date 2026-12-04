@@ -190,6 +190,11 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not event.is_echo():
 		if not visible:
 			if not get_tree().paused:
+				for painel_dbg in get_tree().get_nodes_in_group("painel_debug_mode"):
+					if painel_dbg is CanvasItem and (painel_dbg as CanvasItem).visible and painel_dbg.has_method("fechar"):
+						painel_dbg.fechar()
+						get_viewport().set_input_as_handled()
+						return
 				for painel in get_tree().get_nodes_in_group("painel_leitura_documento"):
 					if painel is CanvasItem and (painel as CanvasItem).visible and painel.has_method("fechar"):
 						painel.fechar()
@@ -303,7 +308,7 @@ func _atualizar_status_fazenda() -> void:
 		var texto_base: String = "[WASD] Mover    [Shift] Correr\n[E] Interagir / Esconder\n[F] Lanterna    [Q] Olhar atrás\n[X] Caderno de Tarefas\n[1-6] Hotbar    [Esc] Pausar"
 		var em_debug: bool = gerente.esta_em_modo_debug() if (gerente != null and gerente.has_method("esta_em_modo_debug")) else true
 		if em_debug:
-			label_controles.text = texto_base + "\n[N] Dia/Noite    [P] Pílulas (Debug)"
+			label_controles.text = texto_base + "\n[F1] Painel Debug    [V] Voar\n[N] Dia/Noite    [P] Pílulas"
 		else:
 			label_controles.text = texto_base
 

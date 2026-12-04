@@ -136,7 +136,7 @@ func _conectar_sinais() -> void:
 	var descricoes: Array[Dictionary] = [
 		{
 			"botao": botao_modo_endless,
-			"texto": "Debug Mode: modo temporário de validação contínua das mecânicas do jogo.",
+			"texto": "Debug Mode: ande livremente pelo mapa, mude o horário e interaja com as mecânicas.",
 			"cor": TemaSurvivalHorror.COR_TEXTO_NORMAL
 		},
 		{

@@ -15,6 +15,7 @@ signal som_emitido(posicao: Vector3, raio: float, tipo: String)
 signal lanterna_estado_alterado(acesa: bool)
 signal lanterna_desbloqueada_alterada(desbloqueada: bool)
 signal vigilia_janela_alterada(ativa: bool)
+signal debug_voo_alterado(ativo: bool, noclip: bool)
 
 const HOTBAR_SLOTS: int = 6
 const MAX_POR_ITEM: int = 50
@@ -97,6 +98,11 @@ var _cooldown_dica_lanterna: float = 0.0
 var _timer_som_movimento: float = 0.0
 var particulas_poeira_lanterna: GPUParticles3D = null
 var controle_travado: bool = false
+var debug_voo_ativo: bool = false
+var debug_noclip_ativo: bool = false
+var debug_multiplicador_velocidade: float = 1.0
+var debug_lanterna_sempre_livre: bool = true
+@onready var _colisao_corpo: CollisionShape3D = get_node_or_null("CollisionShape3D") as CollisionShape3D
 
 
 func _ready() -> void:
@@ -412,6 +418,8 @@ func esta_na_zona_breu() -> bool:
 
 
 func _deve_bloquear_desligar_lanterna_zona() -> bool:
+	if GameManager.instance != null and GameManager.instance.has_method("esta_em_sandbox_debug") and GameManager.instance.esta_em_sandbox_debug() and debug_lanterna_sempre_livre:
+		return false
 	if get_tree() == null:
 		return false
 	for z in get_tree().get_nodes_in_group("zona_breu_noturno"):
@@ -1015,6 +1023,10 @@ func _atualizar_reticula() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if debug_voo_ativo:
+		_processar_movimento_voo_debug(delta)
+		return
+
 	if not is_on_floor():
 		velocity.y -= gravidade * delta
 
@@ -1050,7 +1062,9 @@ func _physics_process(delta: float) -> void:
 		velocity.y = forca_pulo
 
 	var esta_correndo := Input.is_action_pressed("run")
-	var vel_atual := velocidade_correr if esta_correndo else velocidade_andar
+	var vel_base := velocidade_correr if esta_correndo else velocidade_andar
+	var mult_dbg := debug_multiplicador_velocidade if _pode_usar_debug_livre() else 1.0
+	var vel_atual := vel_base * mult_dbg
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var direcao := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
@@ -1102,3 +1116,105 @@ func _processar_balanco_camera(delta: float, input_dir: Vector2, esta_correndo: 
 	else:
 		tempo_balanco = 0.0
 		camera.transform.origin = camera.transform.origin.lerp(posicao_original_camera, delta * 8.0)
+
+
+func _pode_usar_debug_livre() -> bool:
+	return GameManager.instance != null and GameManager.instance.has_method("esta_em_modo_debug") and GameManager.instance.esta_em_modo_debug()
+
+
+func definir_debug_voo(ativo: bool, com_noclip: bool = false) -> void:
+	if not _pode_usar_debug_livre():
+		debug_voo_ativo = false
+		debug_noclip_ativo = false
+		_aplicar_estado_colisao_debug()
+		return
+	debug_voo_ativo = ativo
+	if not ativo:
+		debug_noclip_ativo = false
+	elif com_noclip:
+		debug_noclip_ativo = true
+	velocity = Vector3.ZERO
+	_aplicar_estado_colisao_debug()
+	debug_voo_alterado.emit(debug_voo_ativo, debug_noclip_ativo)
+
+
+func definir_debug_noclip(ativo: bool) -> void:
+	if not _pode_usar_debug_livre():
+		debug_noclip_ativo = false
+		_aplicar_estado_colisao_debug()
+		return
+	debug_noclip_ativo = ativo
+	if ativo and not debug_voo_ativo:
+		debug_voo_ativo = true
+	_aplicar_estado_colisao_debug()
+	debug_voo_alterado.emit(debug_voo_ativo, debug_noclip_ativo)
+
+
+func _aplicar_estado_colisao_debug() -> void:
+	if _colisao_corpo != null and is_instance_valid(_colisao_corpo):
+		_colisao_corpo.disabled = debug_voo_ativo and debug_noclip_ativo
+
+
+func definir_debug_velocidade(multiplicador: float) -> void:
+	debug_multiplicador_velocidade = clampf(multiplicador, 0.5, 10.0)
+
+
+func teleportar_debug(posicao_global: Vector3) -> void:
+	velocity = Vector3.ZERO
+	if esta_olhando_janela():
+		sair_vigilia_janela()
+	if esta_escondido():
+		if esconderijo_atual != null and esconderijo_atual.has_method("sair"):
+			esconderijo_atual.sair(self)
+		else:
+			sair_esconderijo()
+	global_position = posicao_global
+
+
+func debug_equipar_todas_ferramentas_e_itens() -> void:
+	definir_lanterna_desbloqueada(true, false)
+	var slot_anterior := _indice_slot_selecionado
+	equipar_foice()
+	equipar_machado()
+	if not possui_item(&"silver_tape", 5):
+		adicionar_item(&"silver_tape", 5)
+	if not possui_item(&"tabuas_cerca", 5):
+		adicionar_item(&"tabuas_cerca", 5)
+	selecionar_slot(slot_anterior)
+	if GameManager.instance != null:
+		GameManager.instance.jogador_com_lenha = true
+		GameManager.instance.status_temporario.emit("Ferramentas e itens adicionados ao inventário (Debug).")
+
+
+func _processar_movimento_voo_debug(delta: float) -> void:
+	if controle_travado or _deve_manter_cursor_livre() or esta_em_interacao_sequencia() or esta_escondido() or esta_olhando_janela():
+		velocity = Vector3.ZERO
+		return
+
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var basis_ref: Basis = camera.global_transform.basis if (camera != null and camera.is_inside_tree()) else transform.basis
+	var frente := -basis_ref.z
+	var direita := basis_ref.x
+	var direcao := (direita * input_dir.x) + (frente * (-input_dir.y))
+
+	if Input.is_action_pressed("jump") or Input.is_key_pressed(KEY_SPACE):
+		direcao.y += 1.0
+	if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_C):
+		direcao.y -= 1.0
+
+	var vel_voo := velocidade_correr * 2.2 * clampf(debug_multiplicador_velocidade, 0.5, 10.0)
+	if Input.is_action_pressed("run"):
+		vel_voo *= 2.0
+
+	if direcao.length_squared() > 0.001:
+		velocity = direcao.normalized() * vel_voo
+	else:
+		velocity = velocity.move_toward(Vector3.ZERO, vel_voo * 6.0 * delta)
+
+	if debug_noclip_ativo:
+		global_position += velocity * delta
+	else:
+		move_and_slide()
+
+	if camera != null:
+		camera.transform.origin = camera.transform.origin.lerp(posicao_original_camera, delta * 10.0)

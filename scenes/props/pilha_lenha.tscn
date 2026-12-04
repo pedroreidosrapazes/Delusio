@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/interactables/pilha_lenha.gd" id="1_pilha_script"]
+[ext_resource type="PackedScene" path="res://assets/props/lenha/tora_inteira.glb" id="2_tora_inteira"]
+[ext_resource type="PackedScene" path="res://assets/props/lenha/tora_metade_esq.glb" id="3_tora_esq"]
+[ext_resource type="PackedScene" path="res://assets/props/lenha/tora_metade_dir.glb" id="4_tora_dir"]
+[ext_resource type="AudioStream" path="res://assets/audio/sfx/sfx_tora_colocar.wav" id="5_som_pegar"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pilha"]
+size = Vector3(1.1, 0.65, 0.9)
+
+[node name="PilhaLenha" type="StaticBody3D"]
+script = ExtResource("1_pilha_script")
+som_pegar = ExtResource("5_som_pegar")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.325, 0)
+shape = SubResource("BoxShape3D_pilha")
+
+[node name="MalhaPilha" type="Node3D" parent="."]
+
+[node name="TorasBase" type="Node3D" parent="MalhaPilha"]
+
+[node name="ToraBase1" parent="MalhaPilha/TorasBase" instance=ExtResource("2_tora_inteira")]
+transform = Transform3D(0.996195, 0, 0.0871557, 0, 1, 0, -0.0871557, 0, 0.996195, -0.18, 0.11, 0.02)
+
+[node name="ToraBase2" parent="MalhaPilha/TorasBase" instance=ExtResource("3_tora_esq")]
+transform = Transform3D(0.984808, 0, -0.173648, 0, 1, 0, 0.173648, 0, 0.984808, 0.18, 0.09, -0.04)
+
+[node name="TorasSuperiores" type="Node3D" parent="MalhaPilha"]
+
+[node name="ToraTopo1" parent="MalhaPilha/TorasSuperiores" instance=ExtResource("2_tora_inteira")]
+transform = Transform3D(0.990268, 0, -0.139173, 0, 1, 0, 0.139173, 0, 0.990268, 0.0, 0.29, 0.0)
+
+[node name="ToraTopo2" parent="MalhaPilha/TorasSuperiores" instance=ExtResource("4_tora_dir")]
+transform = Transform3D(0.97437, 0, 0.224951, 0, 1, 0, -0.224951, 0, 0.97437, -0.16, 0.26, 0.08)
+
+[node name="ToraTopo3" parent="MalhaPilha/TorasSuperiores" instance=ExtResource("3_tora_esq")]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 0.14, 0.26, 0.06)

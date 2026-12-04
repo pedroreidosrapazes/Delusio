@@ -176,6 +176,44 @@ static func criar_sombra_silhueta() -> GPUParticles3D:
 	return p
 
 
+static func criar_fagulhas_lareira() -> GPUParticles3D:
+	var p := _montar_sistema(
+		"ParticulasFagulhas",
+		18,
+		1.15,
+		Vector2(0.032, 0.032),
+		Color(1.0, 0.58, 0.18, 0.92),
+		Vector3(0.0, 1.0, 0.0),
+		28.0,
+		0.35,
+		0.85,
+		Vector3(0.0, 0.15, 0.0),
+		Vector3(0.16, 0.05, 0.10)
+	)
+	p.position = Vector3(0.0, 0.28, 0.29)
+	p.emitting = false
+	return p
+
+
+static func criar_fumaca_lareira() -> GPUParticles3D:
+	var p := _montar_sistema(
+		"ParticulasFumaca",
+		10,
+		1.6,
+		Vector2(0.14, 0.14),
+		Color(0.28, 0.27, 0.26, 0.26),
+		Vector3(0.0, 1.0, 0.0),
+		18.0,
+		0.22,
+		0.48,
+		Vector3(0.0, 0.08, 0.0),
+		Vector3(0.12, 0.04, 0.08)
+	)
+	p.position = Vector3(0.0, 0.56, 0.26)
+	p.emitting = false
+	return p
+
+
 static func disparar_burst_tarefa(pai: Node, tipo: StringName, pos_global: Vector3) -> GPUParticles3D:
 	if pai == null or not is_instance_valid(pai) or not pai.is_inside_tree():
 		return null

@@ -10,9 +10,11 @@ func _ready() -> void:
 	prompt_interacao = "Dormir"
 
 func _executar_interacao(_jogador: Node3D) -> void:
-	if GameManager.instance:
-		GameManager.instance.tentar_dormir()
-	else:
-		var manager = get_tree().current_scene.get_node_or_null("GameManager")
-		if manager and manager.has_method("tentar_dormir"):
-			manager.tentar_dormir()
+	var manager: Node = GameManager.instance
+	if manager == null and get_tree() != null and get_tree().current_scene != null:
+		manager = get_tree().current_scene.get_node_or_null("GameManager")
+	if manager == null or not manager.has_method("tentar_dormir"):
+		return
+
+	# A verificação de frio/lareira (lareira_acesa == false ao anoitecer) é tratada em GameManager.tentar_dormir().
+	manager.tentar_dormir()

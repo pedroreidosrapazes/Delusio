@@ -75,7 +75,7 @@ func _aplicar_configuracao_padrao() -> void:
 func _obter_diretor_eventos() -> DiretorEventosNoite:
 	if GameManager.instance != null and GameManager.instance.diretor_eventos_noite is DiretorEventosNoite:
 		return GameManager.instance.diretor_eventos_noite as DiretorEventosNoite
-	if get_tree() != null:
+	if get_tree() != null and get_tree().current_scene != null:
 		for n in get_tree().current_scene.find_children("*", "DiretorEventosNoite", true, false):
 			return n as DiretorEventosNoite
 	return null
@@ -89,13 +89,19 @@ func interagir(jogador: Node3D = null) -> void:
 	var diretor := _obter_diretor_eventos()
 	var em_queda := diretor != null and diretor.queda_fusivel_ativa
 	var pode_recarregar := gerente != null and gerente.pontos_vigilia_ativos and gerente.recargas_luz_disponiveis > 0
+	var livre_debug := gerente != null and gerente.has_method("esta_interacao_livre_debug") and gerente.esta_interacao_livre_debug()
 
-	if not em_queda and not pode_recarregar:
+	if not em_queda and not pode_recarregar and not livre_debug:
 		if gerente != null:
 			gerente.status_temporario.emit("Quadro de fusíveis estável.")
 		return
 
-	prompt_interacao = "Religar Fusível" if em_queda else "Recarregar Luzes de Vigília"
+	if em_queda:
+		prompt_interacao = "Religar Fusível"
+	elif pode_recarregar:
+		prompt_interacao = "Recarregar Luzes de Vigília"
+	else:
+		prompt_interacao = "Testar Quadro de Fusíveis"
 	super.interagir(jogador)
 
 
@@ -118,3 +124,10 @@ func _executar_interacao(_jogador: Node3D) -> void:
 		BancoAudioDelusio.tocar_3d(self, &"fusivel_religar", global_position, -4.0, 16.0)
 		FabricaParticulasDelusio.disparar_burst_tarefa(self, &"faiscas", global_position)
 		luz_vigilia_recarregada.emit()
+		return
+
+	if gerente != null and gerente.has_method("esta_interacao_livre_debug") and gerente.esta_interacao_livre_debug():
+		gerente.debug_alternar_queda_energia()
+		BancoAudioDelusio.tocar_3d(self, &"fusivel_religar", global_position, -4.0, 16.0)
+		FabricaParticulasDelusio.disparar_burst_tarefa(self, &"faiscas", global_position)
+		fusivel_religado.emit()

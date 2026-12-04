@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/poco/poco_dread_fields.glb" id="1_poco_glb"]
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_base_poco"]
+height = 0.9
+radius = 0.66
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_poste_poco"]
+size = Vector3(0.14, 1.35, 0.14)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_telhado_poco"]
+size = Vector3(1.66, 0.6, 1.4)
+
+[node name="Poco" type="Node3D"]
+
+[node name="ModeloPoco" parent="." instance=ExtResource("1_poco_glb")]
+
+[node name="ColisaoPoco" type="StaticBody3D" parent="."]
+
+[node name="ColisaoBase" type="CollisionShape3D" parent="ColisaoPoco"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+shape = SubResource("CylinderShape3D_base_poco")
+
+[node name="ColisaoPosteEsq" type="CollisionShape3D" parent="ColisaoPoco"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.54, 1.44, 0)
+shape = SubResource("BoxShape3D_poste_poco")
+
+[node name="ColisaoPosteDir" type="CollisionShape3D" parent="ColisaoPoco"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 1.44, 0)
+shape = SubResource("BoxShape3D_poste_poco")
+
+[node name="ColisaoTelhado" type="CollisionShape3D" parent="ColisaoPoco"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 0)
+shape = SubResource("BoxShape3D_telhado_poco")

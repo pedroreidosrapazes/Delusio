@@ -39,6 +39,8 @@ const IDS_SFX: Array[StringName] = [
 	&"cama_dormir",
 	&"radio_estatica",
 	&"radio_clique",
+	&"lareira_acender",
+	&"lareira_fogo_loop",
 	# Monstros e Eventos
 	&"rondante_passo",
 	&"rondante_vocalizacao",
@@ -208,6 +210,10 @@ static func _especificacao_sfx(id: StringName) -> Dictionary:
 			return {"dur": 0.60, "f0": 1200.0, "f1": 900.0, "tom": 0.12, "ruido": 0.88, "lp": 0.64, "mod_freq": 32.0, "atk": 0.02, "dec": 3.8, "ganho": 0.32}
 		&"radio_clique":
 			return {"dur": 0.07, "f0": 780.0, "f1": 440.0, "tom": 0.60, "ruido": 0.40, "lp": 0.60, "atk": 0.002, "dec": 50.0, "ganho": 0.30}
+		&"lareira_acender":
+			return {"dur": 0.42, "f0": 180.0, "f1": 620.0, "tom": 0.14, "ruido": 0.86, "lp": 0.46, "mod_freq": 16.0, "atk": 0.015, "dec": 6.5, "ganho": 0.34}
+		&"lareira_fogo_loop":
+			return {"dur": 1.10, "f0": 115.0, "f1": 130.0, "tom": 0.06, "ruido": 0.94, "lp": 0.28, "mod_freq": 11.5, "atk": 0.02, "dec": 0.0, "loop": true, "ganho": 0.24}
 		&"rondante_passo":
 			return {"dur": 0.22, "f0": 72.0, "f1": 36.0, "harm": 1.5, "tom": 0.62, "ruido": 0.38, "lp": 0.15, "atk": 0.006, "dec": 14.0, "ganho": 0.46}
 		&"rondante_vocalizacao":

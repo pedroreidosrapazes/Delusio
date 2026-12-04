@@ -61,6 +61,12 @@ signal tarefa_rocar_concluida(id_tarefa: String)
 		if is_inside_tree():
 			_atualizar_canteiro_terra()
 
+@export_range(0.0, 1.0, 0.05) var arredondamento_bordas: float = 0.85:
+	set(value):
+		arredondamento_bordas = clampf(value, 0.0, 1.0)
+		if is_inside_tree():
+			_gerar_plantacao()
+
 @export var semente_aleatoria: int = 42:
 	set(value):
 		semente_aleatoria = value
@@ -70,13 +76,22 @@ signal tarefa_rocar_concluida(id_tarefa: String)
 @export_category("Tarefa e Áudio")
 @export var id_tarefa: String = "rocar_mato"
 @export var nome_exibicao: String = "Roçar plantação"
-@export_range(1, 500, 1) var tufos_para_concluir: int = 20
+@export_range(0.5, 1.0, 0.05) var porcentagem_para_concluir: float = 0.92:
+	set(value):
+		porcentagem_para_concluir = clampf(value, 0.5, 1.0)
+		tufos_para_concluir = obter_meta_corte()
+var tufos_para_concluir: int = 74
 @export var som_corte: AudioStream
+
+const NOME_EXIBICAO_PADRAO := "Roçar plantação"
+const RESOLUCAO_TEXTURA_TERRA := 256
+static var _textura_terra_cache: ImageTexture = null
 
 var concluida: bool = false
 var tufos_cortados: int = 0
 
 var _transforms_iniciais: Array[Transform3D] = []
+var _transforms_atuais: Array[Transform3D] = []
 var _posicoes_locais: Array[Vector3] = []
 var _cortados: Array[bool] = []
 var _material_retro: StandardMaterial3D
@@ -230,10 +245,13 @@ func _gerar_plantacao() -> void:
 		_gerar_malha_asterisco()
 
 	var total_tufos := linhas * colunas
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	if multimesh.transform_format != MultiMesh.TRANSFORM_3D:
+		multimesh.instance_count = 0
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.instance_count = total_tufos
 
 	_transforms_iniciais.clear()
+	_transforms_atuais.clear()
 	_posicoes_locais.clear()
 	_cortados.clear()
 
@@ -247,6 +265,8 @@ func _gerar_plantacao() -> void:
 	var alt_max := maxf(altura_min_max.x, altura_min_max.y)
 
 	var idx := 0
+	var metade_x := maxf(0.1, largura_total * 0.5)
+	var metade_z := maxf(0.1, comp_total * 0.5)
 	for l in range(linhas):
 		for c in range(colunas):
 			var pos := origem + Vector3(
@@ -254,6 +274,9 @@ func _gerar_plantacao() -> void:
 				0.0,
 				float(l) * espacamento.y + rng.randf_range(-jitter, jitter)
 			)
+			var ponto_arred := _aplicar_arredondamento_organico(pos.x, pos.z, metade_x, metade_z, 0.0, 0.0)
+			pos.x = ponto_arred.x
+			pos.z = ponto_arred.y
 			var rot_y := rng.randf_range(0.0, TAU)
 			var esc_xz := rng.randf_range(0.9, 1.1)
 			var esc_y := rng.randf_range(alt_min, alt_max)
@@ -262,6 +285,7 @@ func _gerar_plantacao() -> void:
 			var transf := Transform3D(basis, pos)
 
 			_transforms_iniciais.append(transf)
+			_transforms_atuais.append(transf)
 			_posicoes_locais.append(pos)
 			_cortados.append(false)
 			multimesh.set_instance_transform(idx, transf)
@@ -269,7 +293,63 @@ func _gerar_plantacao() -> void:
 
 	tufos_cortados = 0
 	concluida = false
+	nome_exibicao = NOME_EXIBICAO_PADRAO
+	tufos_para_concluir = obter_meta_corte()
 	_atualizar_canteiro_terra()
+
+
+func obter_meta_corte() -> int:
+	var total := _transforms_iniciais.size() if not _transforms_iniciais.is_empty() else (linhas * colunas)
+	return maxi(1, int(ceilf(float(total) * porcentagem_para_concluir)))
+
+
+static func _hash_2d_terra(ix: int, iy: int) -> float:
+	var n: int = (ix * 374761393 + iy * 668265263 + 1442695041) & 0x7fffffff
+	n = (n ^ (n >> 13)) * 1274126177
+	n = (n ^ (n >> 16)) & 0x7fffffff
+	return float(n) / 2147483647.0
+
+
+static func _obter_textura_terra_arada() -> ImageTexture:
+	if _textura_terra_cache != null:
+		return _textura_terra_cache
+
+	var tam := RESOLUCAO_TEXTURA_TERRA
+	var img := Image.create(tam, tam, false, Image.FORMAT_RGBA8)
+	var cor_sulco := Color("#1f160f")
+	var cor_terra := Color("#36281c")
+	var cor_barro := Color("#4a3728")
+
+	for y in range(tam):
+		var v := float(y) / float(tam)
+		for x in range(tam):
+			var u := float(x) / float(tam)
+			var wobble := sin(u * TAU * 2.0) * 0.025 + sin(u * TAU * 5.0 + 1.3) * 0.012
+			var fase_sulco := (v + wobble) * TAU * 2.0
+			var sulco := pow(clampf(0.5 + 0.5 * cos(fase_sulco), 0.0, 1.0), 0.85)
+
+			var h1 := _hash_2d_terra(x, y)
+			var h2 := _hash_2d_terra(x >> 1, y >> 1)
+			var h4 := _hash_2d_terra(x >> 2, y >> 2)
+			var grao := h1 * 0.45 + h2 * 0.35 + h4 * 0.20
+
+			var cor := cor_sulco.lerp(cor_terra, smoothstep(0.12, 0.55, sulco))
+			cor = cor.lerp(cor_barro, smoothstep(0.55, 0.98, sulco) * clampf(0.30 + grao * 0.70, 0.0, 1.0))
+
+			var delta_lum := (grao - 0.5) * 0.16
+			if h1 < 0.08:
+				cor = cor.lerp(cor_sulco, 0.55)
+			elif h1 > 0.93:
+				cor = cor.lerp(cor_barro, 0.45)
+
+			cor.r = clampf(cor.r + delta_lum, 0.0, 1.0)
+			cor.g = clampf(cor.g + delta_lum * 0.85, 0.0, 1.0)
+			cor.b = clampf(cor.b + delta_lum * 0.7, 0.0, 1.0)
+			cor.a = 1.0
+			img.set_pixel(x, y, cor)
+
+	_textura_terra_cache = ImageTexture.create_from_image(img)
+	return _textura_terra_cache
 
 
 func _atualizar_canteiro_terra() -> void:
@@ -286,20 +366,109 @@ func _atualizar_canteiro_terra() -> void:
 		add_child(_canteiro_mesh)
 
 	_canteiro_mesh.visible = true
-	_canteiro_mesh.position = Vector3(0.0, 0.015, 0.0)
+	_canteiro_mesh.position = Vector3(0.0, 0.02, 0.0)
 
-	var plano := PlaneMesh.new()
-	plano.size = Vector2(
-		float(colunas) * espacamento.x + 1.0,
-		float(linhas) * espacamento.y + 1.0
-	)
+	var largura_base := float(colunas) * espacamento.x + 0.6
+	var comp_base := float(linhas) * espacamento.y + 0.6
 	var mat_terra := StandardMaterial3D.new()
-	mat_terra.albedo_color = Color(0.18, 0.12, 0.08, 1.0)
+	mat_terra.albedo_texture = _obter_textura_terra_arada()
+	mat_terra.albedo_color = Color.WHITE
+	mat_terra.uv1_scale = Vector3(float(colunas) * 0.5, float(linhas) * 0.5, 1.0)
+	mat_terra.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	mat_terra.roughness = 1.0
 	mat_terra.metallic_specular = 0.0
 	mat_terra.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	plano.material = mat_terra
-	_canteiro_mesh.mesh = plano
+
+	var malha_canteiro := _construir_malha_canteiro(largura_base, comp_base)
+	malha_canteiro.surface_set_material(0, mat_terra)
+	_canteiro_mesh.mesh = malha_canteiro
+
+
+func _aplicar_arredondamento_organico(px: float, pz: float, hx: float, hz: float, amp_onda: float, fase_seed: float) -> Vector2:
+	var nx := px / maxf(0.001, hx)
+	var nz := pz / maxf(0.001, hz)
+	var r_box := maxf(absf(nx), absf(nz))
+	if r_box <= 0.0001:
+		return Vector2(px, pz)
+
+	var r_circle := sqrt(nx * nx + nz * nz)
+	var fator_canto := clampf((r_box - 0.35) / 0.65, 0.0, 1.0)
+	var escala_canto := lerpf(1.0, r_box / maxf(0.0001, r_circle), arredondamento_bordas * fator_canto)
+
+	var ang := atan2(nz, nx)
+	var onda := 0.0
+	if amp_onda > 0.0:
+		var fator_borda := clampf((r_box - 0.65) / 0.35, 0.0, 1.0)
+		onda = (sin(ang * 5.0 + fase_seed) * 0.65 + cos(ang * 9.0 - fase_seed * 0.7) * 0.35) * amp_onda * fator_borda
+
+	return Vector2(px * escala_canto * (1.0 + onda), pz * escala_canto * (1.0 + onda))
+
+
+func _construir_malha_canteiro(largura: float, comprimento: float) -> ArrayMesh:
+	var seg_x := maxi(10, colunas * 2)
+	var seg_z := maxi(10, linhas * 2)
+	var borda_chanfro := 0.42
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semente_aleatoria + 77
+	var fase_onda := float(semente_aleatoria) * 0.37
+
+	var cols_pts := seg_x + 3
+	var rows_pts := seg_z + 3
+	var xs: Array[float] = []
+	var zs: Array[float] = []
+
+	xs.append(-largura * 0.5 - borda_chanfro)
+	for ix in range(seg_x + 1):
+		xs.append(-largura * 0.5 + (float(ix) / float(seg_x)) * largura)
+	xs.append(largura * 0.5 + borda_chanfro)
+
+	zs.append(-comprimento * 0.5 - borda_chanfro)
+	for iz in range(seg_z + 1):
+		zs.append(-comprimento * 0.5 + (float(iz) / float(seg_z)) * comprimento)
+	zs.append(comprimento * 0.5 + borda_chanfro)
+
+	var hx := maxf(0.1, largura * 0.5)
+	var hz := maxf(0.1, comprimento * 0.5)
+	var verts: Array[Vector3] = []
+	var uvs: Array[Vector2] = []
+	for iz in range(rows_pts):
+		for ix in range(cols_pts):
+			var eh_borda := (ix == 0 or ix == cols_pts - 1 or iz == 0 or iz == rows_pts - 1)
+			var px := xs[ix]
+			var pz := zs[iz]
+			var ponto := _aplicar_arredondamento_organico(px, pz, hx, hz, 0.045, fase_onda)
+			px = ponto.x
+			pz = ponto.y
+
+			var py := 0.0
+			if eh_borda:
+				px += rng.randf_range(-0.08, 0.08)
+				pz += rng.randf_range(-0.08, 0.08)
+				py = -0.05
+			else:
+				py = rng.randf_range(-0.005, 0.006)
+			verts.append(Vector3(px, py, pz))
+			uvs.append(Vector2((px / largura) + 0.5, (pz / comprimento) + 0.5))
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(rows_pts - 1):
+		for ix in range(cols_pts - 1):
+			var i00 := iz * cols_pts + ix
+			var i10 := i00 + 1
+			var i01 := (iz + 1) * cols_pts + ix
+			var i11 := i01 + 1
+
+			st.set_uv(uvs[i00]); st.add_vertex(verts[i00])
+			st.set_uv(uvs[i10]); st.add_vertex(verts[i10])
+			st.set_uv(uvs[i11]); st.add_vertex(verts[i11])
+
+			st.set_uv(uvs[i00]); st.add_vertex(verts[i00])
+			st.set_uv(uvs[i11]); st.add_vertex(verts[i11])
+			st.set_uv(uvs[i01]); st.add_vertex(verts[i01])
+
+	st.generate_normals()
+	return st.commit()
 
 
 func tem_tufo_no_alcance(posicao_mundo: Vector3, raio: float = 2.0) -> bool:
@@ -333,24 +502,48 @@ func cortar_na_area(posicao_mundo: Vector3, raio: float = 1.8) -> int:
 		var dif_y := absf(pos_tufo_mundo.y - posicao_mundo.y)
 
 		if dist_xz <= raio_efetivo and dif_y <= 2.8:
-			_cortados[i] = true
-			var t := _transforms_iniciais[i]
-			# Zera a escala Y para ocultar o tufo instantaneamente sem física pesada
-			t.basis.y = Vector3.ZERO
-			multimesh.set_instance_transform(i, t)
+			_ocultar_tufo(i)
 			cortados_agora += 1
 			tufos_cortados += 1
 
 	if cortados_agora > 0:
 		_tocar_som_corte(posicao_mundo)
-		tufo_cortado.emit(cortados_agora, tufos_cortados, tufos_para_concluir)
+		var meta := obter_meta_corte()
+		var cortados_exibidos := mini(tufos_cortados, meta)
+		tufo_cortado.emit(cortados_agora, cortados_exibidos, meta)
 
-		if not concluida and tufos_cortados >= tufos_para_concluir:
+		if not concluida and tufos_cortados >= meta:
 			concluida = true
+			_limpar_tufos_restantes()
+			nome_exibicao = NOME_EXIBICAO_PADRAO
 			tarefa_rocar_concluida.emit(id_tarefa)
 			_notificar_game_manager()
+		elif not concluida:
+			nome_exibicao = "%s (%d/%d)" % [NOME_EXIBICAO_PADRAO, cortados_exibidos, meta]
+			if GameManager.instance != null:
+				GameManager.instance.status_temporario.emit("Lavoura — Cortados: %d / %d" % [cortados_exibidos, meta])
 
 	return cortados_agora
+
+
+func _ocultar_tufo(indice: int) -> void:
+	_cortados[indice] = true
+	var t := _transforms_iniciais[indice]
+	# Zera a escala Y para ocultar o tufo instantaneamente sem física pesada
+	t.basis.y = Vector3.ZERO
+	if indice < _transforms_atuais.size():
+		_transforms_atuais[indice] = t
+	multimesh.set_instance_transform(indice, t)
+
+
+func _limpar_tufos_restantes() -> void:
+	if multimesh == null:
+		return
+	for i in range(_transforms_iniciais.size()):
+		if _cortados[i]:
+			continue
+		_ocultar_tufo(i)
+	tufos_cortados = _transforms_iniciais.size()
 
 
 func _tocar_som_corte(posicao_mundo: Vector3) -> void:
@@ -377,10 +570,14 @@ func _notificar_game_manager() -> void:
 func resetar_tarefa() -> void:
 	concluida = false
 	tufos_cortados = 0
+	nome_exibicao = NOME_EXIBICAO_PADRAO
+	tufos_para_concluir = obter_meta_corte()
 	if multimesh == null:
 		return
 	for i in range(_transforms_iniciais.size()):
 		_cortados[i] = false
+		if i < _transforms_atuais.size():
+			_transforms_atuais[i] = _transforms_iniciais[i]
 		multimesh.set_instance_transform(i, _transforms_iniciais[i])
 
 

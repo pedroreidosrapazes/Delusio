@@ -13,6 +13,7 @@ const PAINEL_LEITURA_DOCUMENTO := preload("res://scripts/ui/painel_leitura_docum
 const PAINEL_LISTA_TAREFAS := preload("res://scripts/ui/painel_lista_tarefas.gd")
 const LEGENDA_RADIO_UI := preload("res://scripts/ui/legenda_radio_ui.gd")
 const TELA_GAME_OVER := preload("res://scripts/ui/tela_game_over.gd")
+const PAINEL_DEBUG_MODE := preload("res://scripts/ui/painel_debug_mode.gd")
 
 @onready var label_tarefas: Label = $LabelTarefas
 @onready var reticula: ColorRect = $ColorRect
@@ -47,6 +48,8 @@ var _alvo_focado_atual: Interactable = null
 var menu_medicamentos: MenuEscolhaMedicamentos = null
 var painel_leitura: PainelLeituraDocumento = null
 var _tela_game_over: TelaGameOver = null
+var _painel_debug: Control = null
+var _label_dica_debug: Label = null
 var _label_pensamento: Label = null
 var _tween_pensamento: Tween = null
 var _label_dica_intro: Label = null
@@ -75,6 +78,7 @@ func _ready() -> void:
 	_criar_menu_medicamentos()
 	_criar_painel_leitura()
 	_criar_tela_game_over()
+	_criar_painel_debug()
 
 	if _legenda_radio != null:
 		_legenda_radio.hotbar_alvo = _barra
@@ -108,6 +112,7 @@ func _ready() -> void:
 			and not GameManager.instance.evento_madrugada_ativo
 			and GameManager.instance.horario_atual == 0
 			and not GameManager.instance.jogo_encerrado
+			and not (GameManager.instance.has_method("esta_em_sandbox_debug") and GameManager.instance.esta_em_sandbox_debug())
 		):
 			call_deferred("abrir_menu_medicamentos")
 	if player:
@@ -125,9 +130,12 @@ func _ready() -> void:
 			player.lanterna_desbloqueada_alterada.connect(_ao_lanterna_desbloqueada_alterada)
 		if player.has_signal("vigilia_janela_alterada"):
 			player.vigilia_janela_alterada.connect(func(_ativa: bool): _atualizar_indicador_lanterna(); _atualizar_prompt_interacao())
+		if player.has_signal("debug_voo_alterado"):
+			player.debug_voo_alterado.connect(func(_a: bool, _n: bool): _atualizar_dica_debug())
 		_sincronizar_hotbar()
 	_atualizar_label_timer_dia()
 	_atualizar_indicador_lanterna()
+	_atualizar_dica_debug()
 	if GameManager.instance != null and GameManager.instance.em_pesadelo:
 		_ocultar_interface_fazenda_em_pesadelo()
 	call_deferred("_aplicar_configuracoes_salvas")
@@ -239,6 +247,10 @@ func _ocultar_interface_fazenda_em_pesadelo() -> void:
 		_painel_lista_tarefas.visible = false
 	if _barra != null:
 		_barra.visible = false
+	if _label_dica_debug != null:
+		_label_dica_debug.visible = false
+	if _painel_debug != null and _painel_debug.visible:
+		_painel_debug.fechar()
 	_ocultar_pensamento_imediato()
 
 
@@ -389,6 +401,64 @@ func _criar_tela_game_over() -> void:
 	_tela_game_over.name = "TelaGameOver"
 	_tela_game_over.z_index = 100
 	add_child(_tela_game_over)
+
+
+func _criar_painel_debug() -> void:
+	if _painel_debug == null:
+		_painel_debug = PAINEL_DEBUG_MODE.new()
+		_painel_debug.name = "PainelDebugMode"
+		_painel_debug.painel_aberto.connect(func() -> void: _atualizar_prompt_interacao(); _atualizar_dica_debug())
+		_painel_debug.painel_fechado.connect(func() -> void: _atualizar_prompt_interacao(); _atualizar_dica_debug())
+		add_child(_painel_debug)
+
+	if _label_dica_debug == null:
+		_label_dica_debug = Label.new()
+		_label_dica_debug.name = "LabelDicaDebugMode"
+		_label_dica_debug.anchor_left = 1.0
+		_label_dica_debug.anchor_right = 1.0
+		_label_dica_debug.anchor_top = 1.0
+		_label_dica_debug.anchor_bottom = 1.0
+		_label_dica_debug.offset_left = -560.0
+		_label_dica_debug.offset_right = -24.0
+		_label_dica_debug.offset_top = -42.0
+		_label_dica_debug.offset_bottom = -16.0
+		_label_dica_debug.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_label_dica_debug.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_label_dica_debug.add_theme_font_size_override("font_size", 12)
+		_label_dica_debug.add_theme_color_override("font_color", TemaSurvivalHorror.COR_STATUS_AMBAR)
+		_label_dica_debug.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+		_label_dica_debug.add_theme_constant_override("shadow_offset_x", 1)
+		_label_dica_debug.add_theme_constant_override("shadow_offset_y", 1)
+		_label_dica_debug.visible = false
+		add_child(_label_dica_debug)
+
+
+func obter_painel_debug() -> Control:
+	return _painel_debug
+
+
+func alternar_painel_debug() -> void:
+	if not _atalhos_debug_ativos():
+		return
+	if _painel_debug == null:
+		_criar_painel_debug()
+	if _painel_debug != null:
+		_painel_debug.alternar()
+
+
+func _atualizar_dica_debug() -> void:
+	if _label_dica_debug == null:
+		return
+	var em_pesadelo := GameManager.instance != null and GameManager.instance.em_pesadelo
+	var sandbox := GameManager.instance != null and GameManager.instance.has_method("esta_em_sandbox_debug") and GameManager.instance.esta_em_sandbox_debug()
+	var painel_visivel := _painel_debug != null and _painel_debug.visible
+	_label_dica_debug.visible = _atalhos_debug_ativos() and sandbox and not em_pesadelo and not painel_visivel
+	if not _label_dica_debug.visible:
+		return
+	var estado_voo := "ON" if (player != null and player.debug_voo_ativo) else "OFF"
+	if player != null and player.debug_voo_ativo and player.debug_noclip_ativo:
+		estado_voo = "NOCLIP"
+	_label_dica_debug.text = "DEBUG  •  [F1] Menu  |  [V] Voar: %s  |  [T] Horário  |  [N] Dia/Noite  |  [P] Pílulas" % estado_voo
 
 
 func _on_tempo_dia_atualizado(_restante: float, _total: float, _horario: int) -> void:
@@ -641,7 +711,7 @@ func _atualizar_prompt_interacao() -> void:
 		_label_prompt_interacao.visible = false
 		return
 
-	if (menu_medicamentos != null and menu_medicamentos.visible) or (painel_leitura != null and painel_leitura.visible) or (player != null and (player.esta_em_interacao_sequencia() or (player.has_method("esta_olhando_janela") and player.esta_olhando_janela()))):
+	if (menu_medicamentos != null and menu_medicamentos.visible) or (painel_leitura != null and painel_leitura.visible) or (_painel_debug != null and _painel_debug.visible) or (player != null and (player.esta_em_interacao_sequencia() or (player.has_method("esta_olhando_janela") and player.esta_olhando_janela()))):
 		_label_prompt_interacao.visible = false
 		return
 
@@ -1211,12 +1281,14 @@ func _on_dia_iniciado(_dia: int) -> void:
 		_painel_lista_tarefas.atualizar_lista()
 	_atualizar_label_timer_dia()
 	_atualizar_indicador_lanterna()
+	_atualizar_dica_debug()
 	if (
 		DisplayServer.get_name() != "headless"
 		and GameManager.instance != null
 		and not GameManager.instance.em_pesadelo
 		and not GameManager.instance.evento_madrugada_ativo
 		and GameManager.instance.horario_atual == 0
+		and not (GameManager.instance.has_method("esta_em_sandbox_debug") and GameManager.instance.esta_em_sandbox_debug())
 	):
 		_aguardando_banner_noite = false
 		abrir_menu_medicamentos()
@@ -1243,6 +1315,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			alternar_lista_tarefas()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F1 and _atalhos_debug_ativos():
+			alternar_painel_debug()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_V and _atalhos_debug_ativos():
+			if not _tem_modal_cursor_visivel() and player != null:
+				player.definir_debug_voo(not player.debug_voo_ativo, player.debug_noclip_ativo)
+				_atualizar_dica_debug()
+				get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_T and GameManager.instance and _atalhos_debug_ativos():
+			if not _tem_modal_cursor_visivel():
+				var prox_horario: int = (GameManager.instance.horario_atual + 1) % 3
+				GameManager.instance.debug_definir_horario(prox_horario)
+				get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_P and _atalhos_debug_ativos():
 			if GameManager.instance != null and GameManager.instance.evento_madrugada_ativo:
 				return

@@ -49,6 +49,23 @@ var modo_noturno: int = ModoNoturno.NENHUM
 	"consertar_caixa_agua"
 ]
 
+@export_category("Aquecimento Noturno / Lareira")
+@export var exigir_lareira_acesa_para_dormir: bool = true
+
+@export_category("Debug Mode (Sandbox Livre)")
+@export var debug_auto_ativar_modo_livre: bool = true
+var debug_modo_livre: bool = false
+var debug_tempo_congelado: bool = false
+var debug_escala_tempo: float = 1.0
+var debug_ordem_livre_tarefas: bool = true
+var debug_interacao_livre: bool = true
+var debug_permitir_intro_dia1: bool = false
+var _debug_sandbox_inicializado: bool = false
+
+var lareira_acesa: bool = false
+var precisa_aquecer: bool = false
+var jogador_com_lenha: bool = false
+
 var tarefas_concluidas: int = 0
 var horario_atual: int = 0
 var tempo_dia_restante: float = 360.0
@@ -160,6 +177,37 @@ func esta_em_modo_endless() -> bool:
 	return esta_em_modo_debug()
 
 
+func esta_em_sandbox_debug() -> bool:
+	return esta_em_modo_debug() and debug_modo_livre
+
+
+func esta_interacao_livre_debug() -> bool:
+	return esta_em_sandbox_debug() and debug_interacao_livre
+
+
+func pode_ignorar_ordem_tarefas_debug() -> bool:
+	return esta_em_sandbox_debug() and debug_ordem_livre_tarefas
+
+
+func ativar_sandbox_debug(ativo: bool = true) -> void:
+	debug_modo_livre = ativo and esta_em_modo_debug()
+	if debug_modo_livre:
+		if not _debug_sandbox_inicializado:
+			_debug_sandbox_inicializado = true
+			debug_tempo_congelado = true
+			debug_ordem_livre_tarefas = true
+			debug_interacao_livre = true
+		_tarefas_liberadas = true
+		if intro_dia1 != null:
+			intro_dia1.encerrar_se_ativa()
+		debug_destrancar_todas_portas()
+		var jogador := get_tree().get_first_node_in_group("player") if get_tree() != null else null
+		if jogador != null and jogador.has_method("definir_lanterna_desbloqueada"):
+			jogador.definir_lanterna_desbloqueada(true, false)
+	_atualizar_raio_localizador()
+	atualizar_hud()
+
+
 func obter_nome_modo_jogo() -> String:
 	return "MODO HISTÓRIA" if modo_jogo == ModoJogo.HISTORIA else "DEBUG MODE"
 
@@ -235,6 +283,11 @@ func _ao_clima_mudar_horario(estado: int) -> void:
 func _processar_desbloqueio_lanterna_horario(estado: int) -> void:
 	var jogador := get_tree().get_first_node_in_group("player") if get_tree() != null else null
 	if estado == 0:
+		if esta_em_sandbox_debug():
+			_lanterna_liberada_neste_ciclo = true
+			if jogador != null and jogador.has_method("definir_lanterna_desbloqueada"):
+				jogador.definir_lanterna_desbloqueada(true, false)
+			return
 		_lanterna_liberada_neste_ciclo = false
 		if jogador != null and jogador.has_method("definir_lanterna_desbloqueada"):
 			jogador.definir_lanterna_desbloqueada(false)
@@ -411,8 +464,11 @@ func processar_tempo_dia(delta: float) -> void:
 		return
 	if intro_dia1 != null and intro_dia1.esta_ativa_no_dia_1():
 		return
+	if esta_em_sandbox_debug() and debug_tempo_congelado:
+		return
 
-	tempo_dia_restante = maxf(0.0, tempo_dia_restante - delta)
+	var delta_efetivo: float = delta * (debug_escala_tempo if esta_em_sandbox_debug() else 1.0)
+	tempo_dia_restante = maxf(0.0, tempo_dia_restante - delta_efetivo)
 	var seg_atual: int = int(ceilf(tempo_dia_restante))
 	if seg_atual != _ultimo_segundo_emitido:
 		_ultimo_segundo_emitido = seg_atual
@@ -472,6 +528,9 @@ func iniciar_novo_dia() -> void:
 	_tempo_sem_progresso = 0.0
 	_dica_inatividade_exibida = false
 	_transicao_fim_dia_em_andamento = false
+	lareira_acesa = false
+	precisa_aquecer = false
+	jogador_com_lenha = false
 	_desativar_ameacas_e_eventos_noite()
 
 	var mult_t: float = 0.0
@@ -516,16 +575,33 @@ func iniciar_novo_dia() -> void:
 	else:
 		_reconstruir_fila_tarefas_dia()
 
+	var _sandbox_interativo := (
+		esta_em_modo_debug()
+		and debug_auto_ativar_modo_livre
+		and DisplayServer.get_name() != "headless"
+		and not debug_permitir_intro_dia1
+	)
+	if _sandbox_interativo:
+		debug_modo_livre = true
+		if not _debug_sandbox_inicializado:
+			_debug_sandbox_inicializado = true
+			debug_tempo_congelado = true
+			debug_ordem_livre_tarefas = true
+			debug_interacao_livre = true
+
 	_resetar_portas_fechadas()
 	if gerenciador_misterio != null:
 		gerenciador_misterio.atualizar_lucidez_por_medicamentos(gerenciador_medicamentos)
 		gerenciador_misterio.preparar_ciclo_dia(dia_atual)
 	if intro_dia1 != null:
-		if dia_atual == 1 and not intro_dia1.foi_concluida():
+		if dia_atual == 1 and not intro_dia1.foi_concluida() and not esta_em_sandbox_debug():
 			intro_dia1.iniciar_introducao()
 		else:
 			intro_dia1.encerrar_se_ativa()
-	_tarefas_liberadas = not (dia_atual == 1 and intro_dia1 != null and intro_dia1.esta_ativa_no_dia_1())
+	_tarefas_liberadas = esta_em_sandbox_debug() or not (dia_atual == 1 and intro_dia1 != null and intro_dia1.esta_ativa_no_dia_1())
+	if esta_em_sandbox_debug():
+		debug_destrancar_todas_portas()
+		_processar_desbloqueio_lanterna_horario(0)
 	_garantir_raio_localizador()
 	_atualizar_raio_localizador()
 	call_deferred("_sincronizar_tarefas_e_raio_pos_ready")
@@ -610,6 +686,41 @@ func obter_id_tarefa_atual() -> String:
 	return _fila_tarefas_ativa[_indice_tarefa_atual]
 
 
+func esta_tarefa_concluida(id_tarefa: String) -> bool:
+	if id_tarefa.is_empty():
+		return false
+	return bool(_tarefas_concluidas_ids.get(id_tarefa, false))
+
+
+func esta_de_noite() -> bool:
+	if horario_atual == ClimaAmbiente.EstadoDia.NOITE:
+		return true
+	if environment_noite != null and ("estado_atual" in environment_noite):
+		return int(environment_noite.estado_atual) == ClimaAmbiente.EstadoDia.NOITE
+	return false
+
+
+func deve_aquecer_casa_antes_dormir() -> bool:
+	if not exigir_lareira_acesa_para_dormir or evento_madrugada_ativo:
+		return false
+	return esta_de_noite() and not lareira_acesa
+
+
+func registrar_coleta_lenha_lareira() -> void:
+	jogador_com_lenha = true
+	mostrar_pensamento("Peguei a lenha. Agora vou colocar na lareira e acender o fogo.", 3.5)
+	atualizar_hud()
+	status_temporario.emit("Acenda a lareira.")
+
+
+func registrar_lareira_acesa() -> void:
+	lareira_acesa = true
+	jogador_com_lenha = false
+	mostrar_pensamento("O fogo pegou... A casa já está esquentando. Agora posso dormir.", 3.5)
+	atualizar_hud()
+	status_temporario.emit("Vá dormir na cama.")
+
+
 func obter_no_tarefa(id_tarefa: String) -> Node3D:
 	if id_tarefa.is_empty() or get_tree() == null:
 		return null
@@ -691,6 +802,11 @@ func obter_lista_tarefas_ordenadas() -> Array[Dictionary]:
 
 
 func verificar_permissao_tarefa(id_tarefa: String, mostrar_feedback: bool = true) -> bool:
+	if pode_ignorar_ordem_tarefas_debug():
+		if not id_tarefa.is_empty() and bool(_tarefas_concluidas_ids.get(id_tarefa, false)):
+			return false
+		return true
+
 	if not exigir_ordem_tarefas or _fila_tarefas_ativa.is_empty():
 		return true
 
@@ -862,20 +978,25 @@ func atualizar_hud() -> void:
 			_:
 				msg = "Abra o caderno de tarefas [X] para ver o primeiro afazer."
 	elif tarefas_concluidas >= tarefas_totais:
-		var estado_portas := _obter_estado_portas_dormir()
-		if estado_portas["entrada_aberta"] or estado_portas["quarto_aberta"]:
-			msg = _mensagem_portas_abertas(estado_portas)
+		if precisa_aquecer and not lareira_acesa:
+			msg = "Acenda a lareira." if jogador_com_lenha else "Pegue lenha e acenda a lareira."
 		else:
-			var pendentes_sinais := 0
-			var totais_sinais := 0
-			if gerenciador_misterio != null:
-				var resumo_m := gerenciador_misterio.contar_anomalias_hoje()
-				totais_sinais = int(resumo_m.get("totais", 0))
-				pendentes_sinais = maxi(0, totais_sinais - int(resumo_m.get("investigadas", 0)))
-			if totais_sinais > 0 and pendentes_sinais > 0:
-				msg = "Noite calma. Examine os sinais (%d rest.) ou vá dormir." % pendentes_sinais
+			var estado_portas := _obter_estado_portas_dormir()
+			if estado_portas["entrada_aberta"] or estado_portas["quarto_aberta"]:
+				msg = _mensagem_portas_abertas(estado_portas)
+			elif precisa_aquecer and lareira_acesa:
+				msg = "Vá dormir na cama."
 			else:
-				msg = "A noite caiu. Volte para dentro de casa e vá dormir."
+				var pendentes_sinais := 0
+				var totais_sinais := 0
+				if gerenciador_misterio != null:
+					var resumo_m := gerenciador_misterio.contar_anomalias_hoje()
+					totais_sinais = int(resumo_m.get("totais", 0))
+					pendentes_sinais = maxi(0, totais_sinais - int(resumo_m.get("investigadas", 0)))
+				if totais_sinais > 0 and pendentes_sinais > 0:
+					msg = "Noite calma. Examine os sinais (%d rest.) ou vá dormir." % pendentes_sinais
+				else:
+					msg = "A noite caiu. Volte para dentro de casa e vá dormir."
 	else:
 		var nome_atual := obter_nome_tarefa_atual()
 		if not nome_atual.is_empty():
@@ -889,7 +1010,7 @@ func atualizar_hud() -> void:
 	tarefas_atualizadas.emit(tarefas_concluidas, tarefas_totais, msg)
 
 
-func iniciar_evento_madrugada() -> void:
+func iniciar_evento_madrugada(mover_para_cama: bool = true) -> void:
 	_transicao_fim_dia_em_andamento = false
 	evento_madrugada_ativo = true
 	horario_atual = 2
@@ -898,7 +1019,7 @@ func iniciar_evento_madrugada() -> void:
 	_desativar_ameacas_e_eventos_noite()
 	_fechar_interfaces_modais()
 
-	if get_tree() != null:
+	if mover_para_cama and get_tree() != null:
 		var p := get_tree().get_first_node_in_group("player") as CharacterBody3D
 		if p != null:
 			p.velocity = Vector3.ZERO
@@ -1220,9 +1341,17 @@ func reiniciar_rodada_endless() -> void:
 func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 	if jogo_encerrado or em_pesadelo or _transicao_fim_dia_em_andamento:
 		return
-	if evento_madrugada_ativo or tarefas_concluidas >= tarefas_totais:
+	var livre_debug := esta_interacao_livre_debug()
+	if livre_debug or evento_madrugada_ativo or tarefas_concluidas >= tarefas_totais:
+		if not livre_debug and not _ignorar_vigilia and deve_aquecer_casa_antes_dormir():
+			precisa_aquecer = true
+			mostrar_pensamento("Está frio, devo acender a lareira.", 3.5)
+			atualizar_hud()
+			status_temporario.emit("Pegue lenha e acenda a lareira.")
+			return
+
 		var estado_portas := _obter_estado_portas_dormir()
-		if estado_portas["entrada_aberta"] or estado_portas["quarto_aberta"]:
+		if not livre_debug and (estado_portas["entrada_aberta"] or estado_portas["quarto_aberta"]):
 			var aviso_portas := _mensagem_portas_abertas(estado_portas)
 			if label_tarefas:
 				label_tarefas.text = aviso_portas
@@ -1496,3 +1625,261 @@ func concluir_vigilia_domestica() -> void:
 	vigilia_concluida = true
 	tempo_vigilia_restante = 0.0
 	vigilia_progresso_atualizado.emit(1.0, true, "Vigília concluída.")
+
+
+# ==============================================================================
+# API DE CONTROLE DO DEBUG MODE (SANDBOX LIVRE)
+# ==============================================================================
+
+func debug_definir_horario(estado: int, frac_dia: float = -1.0) -> void:
+	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
+		return
+	var estado_clamped := clampi(estado, 0, 2)
+	if evento_madrugada_ativo:
+		evento_madrugada_ativo = false
+		_desativar_gatilhos_madrugada()
+
+	horario_atual = estado_clamped
+	if estado_clamped == 2:
+		tempo_dia_restante = 0.0
+	else:
+		var frac_efetiva := frac_dia
+		if frac_efetiva < 0.0:
+			frac_efetiva = 0.0 if estado_clamped == 0 else 0.75
+		tempo_dia_restante = maxf(1.0, duracao_dia_efetiva * (1.0 - clampf(frac_efetiva, 0.0, 0.99)))
+
+	var dur_transicao := 0.35 if DisplayServer.get_name() != "headless" else 0.0
+	if environment_noite != null and environment_noite.has_method("mudar_horario"):
+		environment_noite.mudar_horario(estado_clamped, dur_transicao)
+	_processar_desbloqueio_lanterna_horario(estado_clamped)
+	horario_alterado.emit(estado_clamped)
+	tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
+	atualizar_hud()
+	if estado_clamped == 2:
+		noite_iniciada.emit()
+
+
+func debug_definir_hora_dia(hora_decimal: float) -> void:
+	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
+		return
+	var hora_clamped := clampf(hora_decimal, 6.0, 18.0)
+	if hora_clamped >= 18.0:
+		debug_definir_horario(2)
+		return
+	var frac := clampf((hora_clamped - 6.0) / 12.0, 0.0, 0.99)
+	var estado := 1 if frac >= 0.65 else 0
+	debug_definir_horario(estado, frac)
+
+
+func debug_iniciar_madrugada(mover_para_cama: bool = false) -> void:
+	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
+		return
+	iniciar_evento_madrugada(mover_para_cama)
+
+
+func debug_definir_dia(novo_dia: int, reiniciar_dia: bool = true) -> void:
+	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
+		return
+	dia_atual = maxi(1, novo_dia)
+	if gerenciador_medicamentos != null:
+		gerenciador_medicamentos.limpar_efeitos_diarios()
+	if reiniciar_dia:
+		iniciar_novo_dia()
+	else:
+		atualizar_hud()
+		tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
+
+
+func debug_definir_ordem_livre_tarefas(ativa: bool) -> void:
+	debug_ordem_livre_tarefas = ativa
+	_atualizar_raio_localizador()
+	atualizar_hud()
+
+
+func debug_definir_interacao_livre(ativa: bool) -> void:
+	debug_interacao_livre = ativa
+	atualizar_hud()
+
+
+func debug_destrancar_todas_portas() -> void:
+	for porta in _coletar_portas_casa():
+		if "bloqueada" in porta:
+			porta.bloqueada = false
+
+
+func debug_definir_todas_portas_abertas(abertas: bool) -> void:
+	debug_destrancar_todas_portas()
+	for porta in _coletar_portas_casa():
+		if porta.has_method("definir_aberta_instantaneo"):
+			porta.definir_aberta_instantaneo(abertas)
+		elif "esta_aberta" in porta:
+			porta.esta_aberta = abertas
+	atualizar_hud()
+
+
+func debug_concluir_proxima_tarefa() -> void:
+	if not esta_em_modo_debug() or jogo_encerrado:
+		return
+	var id_alvo := obter_id_tarefa_atual()
+	if id_alvo.is_empty():
+		return
+	var no := obter_no_tarefa(id_alvo)
+	if no != null:
+		if "concluida" in no:
+			no.set("concluida", true)
+		if "interacao_ativa" in no:
+			no.set("interacao_ativa", false)
+	concluir_tarefa(id_alvo)
+
+
+func debug_concluir_todas_tarefas() -> void:
+	if not esta_em_modo_debug() or jogo_encerrado:
+		return
+	for id_fila in _fila_tarefas_ativa:
+		if bool(_tarefas_concluidas_ids.get(id_fila, false)):
+			continue
+		var no := obter_no_tarefa(id_fila)
+		if no != null:
+			if "concluida" in no:
+				no.set("concluida", true)
+			if "interacao_ativa" in no:
+				no.set("interacao_ativa", false)
+		_tarefas_concluidas_ids[id_fila] = true
+		tarefas_concluidas += 1
+		tarefas_concluidas_rodada += 1
+	_avancar_indice_para_proxima_pendente()
+	_atualizar_raio_localizador()
+	atualizar_hud()
+
+
+func debug_resetar_tarefas_dia() -> void:
+	if not esta_em_modo_debug() or jogo_encerrado or get_tree() == null:
+		return
+	tarefas_concluidas = 0
+	_reconstruir_fila_tarefas_dia()
+	_tarefas_liberadas = true
+	for t in get_tree().get_nodes_in_group("tarefas"):
+		if t == null or not is_instance_valid(t):
+			continue
+		if t.has_method("resetar_tarefa"):
+			t.resetar_tarefa()
+		elif t.has_method("_ao_iniciar_novo_dia"):
+			t._ao_iniciar_novo_dia(dia_atual)
+		else:
+			t.visible = true
+			for child in t.find_children("*", "CollisionShape3D", true, false):
+				if child is CollisionShape3D:
+					(child as CollisionShape3D).disabled = false
+			if "concluida" in t:
+				t.set("concluida", false)
+			if "ja_usado" in t:
+				t.set("ja_usado", false)
+			if "interacao_ativa" in t:
+				t.set("interacao_ativa", true)
+	for item in get_tree().get_nodes_in_group("itens_coletaveis"):
+		if item != null and is_instance_valid(item) and item.has_method("_ao_iniciar_novo_dia"):
+			item._ao_iniciar_novo_dia(dia_atual)
+	_atualizar_raio_localizador()
+	atualizar_hud()
+
+
+func debug_alternar_queda_energia() -> bool:
+	if get_tree() == null:
+		return false
+	var novo_estado := false
+	for casa in get_tree().get_nodes_in_group("casa_controlador"):
+		if casa != null and is_instance_valid(casa) and casa.has_method("definir_queda_energia"):
+			novo_estado = not bool(casa.get("queda_energia_ativa"))
+			casa.definir_queda_energia(novo_estado)
+	for cx in get_tree().get_nodes_in_group("caixas_fusiveis"):
+		if cx != null and is_instance_valid(cx) and cx.has_method("atualizar_faiscas"):
+			cx.atualizar_faiscas(1 if novo_estado else 0)
+	status_temporario.emit("Queda de energia ativada (Debug)." if novo_estado else "Energia restaurada (Debug).")
+	return novo_estado
+
+
+func debug_definir_lareira_acesa(acesa: bool) -> void:
+	if get_tree() == null:
+		return
+	for l in get_tree().get_nodes_in_group("lareiras"):
+		if l == null or not is_instance_valid(l):
+			continue
+		if acesa:
+			if l.has_method("_executar_interacao") and not bool(l.get("lareira_acesa")):
+				l._executar_interacao(null)
+		else:
+			if l.has_method("_ao_iniciar_novo_dia"):
+				l._ao_iniciar_novo_dia(dia_atual)
+	if not acesa:
+		lareira_acesa = false
+		precisa_aquecer = false
+		jogador_com_lenha = false
+	for p in get_tree().get_nodes_in_group("pilhas_lenha"):
+		if p != null and is_instance_valid(p) and not acesa and p.has_method("_ao_iniciar_novo_dia"):
+			p._ao_iniciar_novo_dia(dia_atual)
+	atualizar_hud()
+
+
+func debug_gerar_anomalias_dia() -> void:
+	if gerenciador_misterio != null:
+		gerenciador_misterio.preparar_ciclo_dia(dia_atual)
+		status_temporario.emit("Anomalias / rastros do dia gerados (Debug).")
+
+
+func debug_testar_pesadelo() -> void:
+	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
+		return
+	_executar_sequencia_pesadelo()
+
+
+func debug_ativar_intro_dia1() -> void:
+	if not esta_em_modo_debug() or intro_dia1 == null:
+		return
+	debug_permitir_intro_dia1 = true
+	debug_modo_livre = false
+	dia_atual = 1
+	intro_dia1.etapa_atual = IntroDia1Controller.Etapa.INATIVA
+	iniciar_novo_dia()
+
+
+func debug_obter_pontos_teleporte() -> Array[Dictionary]:
+	var pontos: Array[Dictionary] = []
+	if _tem_posicao_inicial_player:
+		pontos.append({"nome": "Casa (Spawn)", "pos": _posicao_inicial_player})
+	if get_tree() == null or get_tree().current_scene == null:
+		return pontos
+
+	var cena := get_tree().current_scene
+	var candidatos: Array[Dictionary] = [
+		{"nome": "Rádio", "grupo": "radio", "offset": Vector3(0.0, 0.3, 1.3)},
+		{"nome": "Lareira", "grupo": "lareiras", "offset": Vector3(0.0, 0.3, 1.4)},
+		{"nome": "Janela Vigília", "grupo": "janelas_vigilia", "offset": Vector3(0.0, 0.3, 1.3)},
+		{"nome": "Caixa de Fusíveis", "grupo": "caixas_fusiveis", "offset": Vector3(0.0, 0.2, 1.4)},
+		{"nome": "Armário (Esconderijo)", "grupo": "esconderijos", "offset": Vector3(0.0, 0.3, 1.4)},
+		{"nome": "Pilha de Lenha", "grupo": "pilhas_lenha", "offset": Vector3(0.0, 0.3, 1.8)},
+		{"nome": "Paiol (Foice/Machado)", "node": "paiol", "offset": Vector3(0.0, 0.4, 2.2)},
+		{"nome": "Lavoura (Roçar)", "node": "PlantacaoCortavel", "offset": Vector3(0.0, 0.5, 4.5)},
+		{"nome": "Cepo de Lenha", "node": "CepoLenha", "offset": Vector3(0.0, 0.4, 1.8)},
+		{"nome": "Horta de Abóboras", "node": "plantacao_aboboras", "offset": Vector3(0.0, 0.4, 2.5)},
+		{"nome": "Cerca Quebrada", "node": "CercaQuebrada", "offset": Vector3(0.0, 0.4, 2.0)},
+		{"nome": "Caixa d'Água", "node": "caixa_da_agua", "offset": Vector3(0.0, 0.4, 2.5)},
+		{"nome": "Poço", "node": "Poco", "offset": Vector3(0.0, 0.4, 2.2)},
+		{"nome": "Cama", "node_find": "cama", "offset": Vector3(0.0, 0.4, 1.5)}
+	]
+
+	for spec in candidatos:
+		var alvo: Node3D = null
+		if spec.has("grupo"):
+			alvo = get_tree().get_first_node_in_group(str(spec["grupo"])) as Node3D
+		elif spec.has("node"):
+			alvo = cena.get_node_or_null(str(spec["node"])) as Node3D
+		elif spec.has("node_find"):
+			alvo = cena.find_child(str(spec["node_find"]), true, false) as Node3D
+
+		if alvo != null and is_instance_valid(alvo):
+			var off := spec.get("offset", Vector3(0.0, 0.4, 1.6)) as Vector3
+			var pos_final := alvo.global_position + alvo.global_transform.basis * off
+			pos_final.y = maxf(alvo.global_position.y + 0.3, 0.6)
+			pontos.append({"nome": str(spec["nome"]), "pos": pos_final})
+
+	return pontos
