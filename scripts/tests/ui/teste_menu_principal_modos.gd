@@ -1,8 +1,8 @@
 extends SceneTree
 
 ## Teste Automatizado Headless — Menu Principal como Entrada e Seleção de Modos:
-## Verifica project.godot, botões de Modo Endless e Modo História [Em Breve],
-## bloqueio informativo do Modo História ainda em desenvolvimento e propagação para GameManager.
+## Verifica project.godot, botões de Debug Mode e Modo História,
+## disponibilidade do Modo História com narrativa completa e propagação para GameManager.
 
 var _falhas: Array[String] = []
 
@@ -41,15 +41,15 @@ func _executar() -> void:
 			_verificar(btn_endless != null and btn_historia != null and btn_config != null and btn_sair != null, "Todos os botões principais (Debug Mode, História, Config, Sair) devem existir em main_menu.tscn.")
 			if btn_endless != null:
 				_verificar(btn_endless.text == "DEBUG MODE", "BotaoModoEndless deve exibir 'DEBUG MODE' (atual: '%s')." % btn_endless.text)
+			if btn_historia != null:
+				_verificar(btn_historia.text == "MODO HISTÓRIA", "BotaoModoHistoria deve exibir 'MODO HISTÓRIA' (atual: '%s')." % btn_historia.text)
 			_verificar(menu.label_recorde_endless != null and not menu.label_recorde_endless.visible, "LabelRecordeEndless deve permanecer oculto no menu principal.")
 			_verificar(lbl_desc != null, "LabelDescricaoModo deve existir abaixo dos botões principais.")
-			_verificar(not menu.modo_historia_disponivel, "Modo História deve iniciar bloqueado (modo_historia_disponivel == false).")
+			_verificar(menu.modo_historia_disponivel, "Modo História deve iniciar habilitado (modo_historia_disponivel == true).")
 
 			var iniciou_historia := menu.iniciar_modo_historia()
-			_verificar(not iniciou_historia, "iniciar_modo_historia() deve retornar false enquanto em desenvolvimento.")
-			if lbl_desc != null:
-				_verificar(lbl_desc.text.contains("Modo História ainda em desenvolvimento"), "LabelDescricaoModo deve explicar que o Modo História está em desenvolvimento.")
-				_verificar(lbl_desc.text.contains("Debug Mode"), "LabelDescricaoModo deve mencionar o Debug Mode.")
+			_verificar(iniciou_historia, "iniciar_modo_historia() deve retornar true e carregar o Modo História.")
+			_verificar(GameManager.modo_jogo_selecionado == GameManager.ModoJogo.HISTORIA, "iniciar_modo_historia() deve selecionar ModoJogo.HISTORIA.")
 
 			menu.queue_free()
 			await process_frame
@@ -74,8 +74,30 @@ func _executar() -> void:
 		mundo.queue_free()
 		await process_frame
 
+		GameManager.definir_modo_jogo(GameManager.ModoJogo.HISTORIA)
+		var mundo_hist := cena_mundo.instantiate()
+		root.add_child(mundo_hist)
+		current_scene = mundo_hist
+		await process_frame
+
+		var gerente_hist := mundo_hist.get_node_or_null("GameManager") as GameManager
+		_verificar(gerente_hist != null, "GameManager deve existir em world.tscn no Modo História.")
+		if gerente_hist != null:
+			_verificar(gerente_hist.modo_jogo == GameManager.ModoJogo.HISTORIA, "GameManager deve herdar ModoJogo.HISTORIA.")
+			_verificar(not gerente_hist.esta_em_modo_debug(), "esta_em_modo_debug() deve retornar false no Modo História.")
+			_verificar(not gerente_hist.esta_em_sandbox_debug(), "esta_em_sandbox_debug() deve retornar false no Modo História.")
+			_verificar(gerente_hist.obter_nome_modo_jogo() == "MODO HISTÓRIA", "obter_nome_modo_jogo() deve retornar 'MODO HISTÓRIA'.")
+			_verificar(gerente_hist.exigir_ordem_tarefas, "Modo História deve manter ordem sequencial das tarefas.")
+			if gerente_hist.intro_dia1 != null:
+				gerente_hist.intro_dia1.iniciar_introducao(true)
+				await process_frame
+				_verificar(gerente_hist.deve_bloquear_portas_intro(), "Modo História deve manter narrativa/introdução do Dia 1 com portas bloqueadas até fim do rádio.")
+
+		mundo_hist.queue_free()
+		await process_frame
+
 	if _falhas.is_empty():
-		print("\nOK: Menu principal como entrada, Modo Endless, Modo História [Em Breve] e propagação ao GameManager validados!")
+		print("\nOK: Menu principal como entrada, Debug Mode, Modo História completo e propagação ao GameManager validados!")
 		quit(0)
 	else:
 		push_error("\nERRO: %d falhas encontradas:" % _falhas.size())

@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/environment/porco_celeiro.gd" id="1_porco_script"]
+[ext_resource type="PackedScene" path="res://assets/porco/porco_dread_fields_animado.glb" id="2_porco_glb"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_porco_corpo"]
+size = Vector3(0.46, 0.72, 1.24)
+
+[node name="PorcoCeleiro" type="StaticBody3D"]
+script = ExtResource("1_porco_script")
+
+[node name="ModeloPorco" parent="." instance=ExtResource("2_porco_glb")]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.36, 0.14)
+shape = SubResource("BoxShape3D_porco_corpo")

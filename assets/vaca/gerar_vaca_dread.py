@@ -438,69 +438,7 @@ def build_vaca_corpo():
 
 
 # ==============================================================================
-# CONSTRUÇÃO DOS OLHOS: Vaca_Olhos
-# ==============================================================================
-EYE_LEFT_CENTER = Vector((0.095, 1.055, 1.235))
-EYE_RIGHT_CENTER = Vector((-0.095, 1.055, 1.235))
-# Direção do olhar: visível tanto na vista frontal quanto na lateral/3-4
-EYE_LEFT_GAZE = Vector((0.62, 0.78, -0.02)).normalized()
-EYE_RIGHT_GAZE = Vector((-0.62, 0.78, -0.02)).normalized()
-EYE_RADIUS = 0.028
-
-
-def create_eye_uv_sphere(bm, center, gaze_dir, radius=0.028, segments=6, rings=3):
-    """Cria um globo ocular low-poly facetado com o polo frontal alinhado ao gaze_dir."""
-    gaze = gaze_dir.normalized()
-    up_ref = Vector((0.0, 0.0, 1.0))
-    right = gaze.cross(up_ref).normalized()
-    up = right.cross(gaze).normalized()
-
-    rot_mat = Matrix((right, up, gaze)).transposed().to_4x4()
-    xform = Matrix.Translation(center) @ rot_mat
-
-    ret = bmesh.ops.create_uvsphere(
-        bm,
-        u_segments=segments,
-        v_segments=rings + 1,
-        radius=radius,
-        matrix=xform,
-    )
-    verts_set = set(ret["verts"])
-    faces = [f for f in bm.faces if all(v in verts_set for v in f.verts)]
-    for f in faces:
-        f.smooth = False
-    return faces, right, up, gaze
-
-
-def build_vaca_olhos():
-    bm = bmesh.new()
-    faces_l, r_l, u_l, g_l = create_eye_uv_sphere(bm, EYE_LEFT_CENTER, EYE_LEFT_GAZE, EYE_RADIUS, segments=6, rings=3)
-    faces_r, r_r, u_r, g_r = create_eye_uv_sphere(bm, EYE_RIGHT_CENTER, EYE_RIGHT_GAZE, EYE_RADIUS, segments=6, rings=3)
-
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-
-    bm.faces.ensure_lookup_table()
-    left_indices = {f.index for f in faces_l}
-    right_indices = {f.index for f in faces_r}
-
-    mesh = bpy.data.meshes.new("Vaca_Olhos_Mesh")
-    bm.to_mesh(mesh)
-    bm.free()
-
-    obj = bpy.data.objects.new("Vaca_Olhos", mesh)
-    bpy.context.collection.objects.link(obj)
-    for p in obj.data.polygons:
-        p.use_smooth = False
-
-    eye_meta = [
-        (left_indices, EYE_LEFT_CENTER, r_l, u_l, g_l),
-        (right_indices, EYE_RIGHT_CENTER, r_r, u_r, g_r),
-    ]
-    return obj, eye_meta
-
-
-# ==============================================================================
-# UV MAPPING: Smart UV Project (corpo) e Project from View (olhos)
+# UV MAPPING: Smart UV Project (corpo)
 # ==============================================================================
 def unwrap_body_smart_uv(obj):
     bpy.ops.object.select_all(action="DESELECT")
@@ -518,82 +456,6 @@ def unwrap_body_smart_uv(obj):
         scale_to_bounds=False,
     )
     bpy.ops.object.mode_set(mode="OBJECT")
-
-
-def find_view3d_override():
-    for win in bpy.context.window_manager.windows:
-        for area in win.screen.areas:
-            if area.type == "VIEW_3D":
-                for region in area.regions:
-                    if region.type == "WINDOW":
-                        return {"window": win, "screen": win.screen, "area": area, "region": region}
-    return None
-
-
-def unwrap_eyes_project_from_view(obj, eye_meta):
-    """
-    Aplica Project from View em cada globo ocular alinhado diretamente ao eixo do olhar,
-    centralizando a pupila exatamente no centro UV (0.5, 0.5).
-    """
-    bpy.ops.object.select_all(action="DESELECT")
-    obj.select_set(True)
-    bpy.context.view_layer.objects.active = obj
-
-    if not obj.data.uv_layers:
-        obj.data.uv_layers.new(name="UVMap")
-
-    override = None if bpy.app.background else find_view3d_override()
-    if override is not None:
-        space = override["area"].spaces.active
-        rv3d = space.region_3d
-        orig_persp = rv3d.view_perspective
-        orig_rot = rv3d.view_rotation.copy()
-        orig_loc = rv3d.view_location.copy()
-
-        for face_indices, center, right, up, gaze in eye_meta:
-            bpy.ops.object.mode_set(mode="EDIT")
-            bpy.ops.mesh.select_all(action="DESELECT")
-            bpy.ops.object.mode_set(mode="OBJECT")
-            for idx in face_indices:
-                obj.data.polygons[idx].select = True
-            bpy.ops.object.mode_set(mode="EDIT")
-
-            rot_mat = Matrix((right, up, gaze)).transposed()
-            rv3d.view_perspective = "ORTHO"
-            rv3d.view_location = center
-            rv3d.view_rotation = rot_mat.to_quaternion()
-            rv3d.update()
-
-            with bpy.context.temp_override(**override):
-                bpy.ops.uv.project_from_view(
-                    camera_bounds=False,
-                    correct_aspect=True,
-                    scale_to_bounds=True,
-                )
-
-        rv3d.view_perspective = orig_persp
-        rv3d.view_rotation = orig_rot
-        rv3d.view_location = orig_loc
-        bpy.ops.object.mode_set(mode="OBJECT")
-    else:
-        uv_layer = obj.data.uv_layers.active.data
-        for face_indices, center, right, up, _gaze in eye_meta:
-            pts_2d = {}
-            for idx in face_indices:
-                poly = obj.data.polygons[idx]
-                for loop_idx in poly.loop_indices:
-                    vi = obj.data.loops[loop_idx].vertex_index
-                    if vi not in pts_2d:
-                        v = obj.data.vertices[vi].co - center
-                        pts_2d[vi] = (v.dot(right), v.dot(up))
-            max_extent = max(max(abs(u), abs(vv)) for u, vv in pts_2d.values()) or EYE_RADIUS
-            scale = 0.5 / max_extent
-            for idx in face_indices:
-                poly = obj.data.polygons[idx]
-                for loop_idx in poly.loop_indices:
-                    vi = obj.data.loops[loop_idx].vertex_index
-                    du, dv = pts_2d[vi]
-                    uv_layer[loop_idx].uv = (0.5 + du * scale, 0.5 + dv * scale)
 
 
 # ==============================================================================
@@ -873,54 +735,8 @@ def rasterize_coat_texture(obj, face_regions, size=512):
     return img
 
 
-def generate_eye_texture(size=256):
-    """
-    Gera tex_olho_vaca_dread.png:
-    Esclera amarelada-suja e avermelhada nas bordas com pupila preta minúscula centralizada.
-    """
-    xs = np.linspace(-1.0, 1.0, size, dtype=np.float32)
-    ys = np.linspace(-1.0, 1.0, size, dtype=np.float32)
-    gx, gy = np.meshgrid(xs, ys)
-    r = np.sqrt(gx * gx + gy * gy)
-    ang = np.arctan2(gy, gx)
-
-    rng = np.random.default_rng(777)
-    grain = (rng.random((size, size), dtype=np.float32) - 0.5) * 0.08
-    veins = np.sin(ang * 14.0 + r * 8.0) * 0.5 + 0.5
-
-    sclera_col = np.array([0.74, 0.69, 0.42], dtype=np.float32)
-    rim_col = np.array([0.38, 0.14, 0.11], dtype=np.float32)
-    iris_ring_col = np.array([0.24, 0.19, 0.13], dtype=np.float32)
-    pupil_col = np.array([0.025, 0.02, 0.02], dtype=np.float32)
-
-    buf = np.broadcast_to(sclera_col, (size, size, 3)).copy()
-
-    rim_blend = np.clip((r - 0.52) / 0.45, 0.0, 1.0)
-    vein_boost = np.clip((r - 0.40) / 0.50, 0.0, 1.0) * veins * 0.25
-    total_red = np.clip(rim_blend + vein_boost, 0.0, 0.92)
-    buf = buf * (1.0 - total_red[:, :, None]) + rim_col[None, None, :] * total_red[:, :, None]
-
-    iris_mask = r < 0.20
-    buf[iris_mask] = iris_ring_col
-
-    pupil_mask = r < 0.135
-    buf[pupil_mask] = pupil_col
-
-    buf = np.clip(buf + grain[:, :, None], 0.02, 0.92)
-    buf = np.round(buf * 31.0) / 31.0
-
-    rgba = np.ones((size, size, 4), dtype=np.float32)
-    rgba[:, :, :3] = buf
-    img = bpy.data.images.new("tex_olho_vaca_dread", width=size, height=size, alpha=False)
-    img.pixels.foreach_set(rgba.ravel())
-    img.filepath_raw = TEX_EYE_PATH
-    img.file_format = "PNG"
-    img.save()
-    return img
-
-
 # ==============================================================================
-# MATERIAIS GODOT 4 (INTERPOLAÇÃO CLOSEST, FOSCO / EMISSÃO SUTIL)
+# MATERIAL GODOT 4 (INTERPOLAÇÃO CLOSEST, 100% FOSCO)
 # ==============================================================================
 def setup_coat_material(obj, img):
     mat = bpy.data.materials.new(name="Mat_Pelagem_Vaca_Dread")
@@ -942,34 +758,6 @@ def setup_coat_material(obj, img):
     tex.interpolation = "Closest"
 
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-
-    obj.data.materials.clear()
-    obj.data.materials.append(mat)
-    return mat
-
-
-def setup_eye_material(obj, img):
-    mat = bpy.data.materials.new(name="Mat_Olho_Vaca_Dread")
-    mat.use_nodes = True
-    nt = mat.node_tree
-    nt.nodes.clear()
-
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    out.location = (300, 0)
-
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.location = (0, 0)
-    bsdf.inputs["Roughness"].default_value = 0.25
-    bsdf.inputs["Emission Strength"].default_value = 0.15
-
-    tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.location = (-320, 0)
-    tex.image = img
-    tex.interpolation = "Closest"
-
-    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
     obj.data.materials.clear()

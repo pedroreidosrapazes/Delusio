@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/environment/cocho_madeira.gd" id="1_cocho"]
+
+[node name="CochoMadeira" type="StaticBody3D"]
+script = ExtResource("1_cocho")

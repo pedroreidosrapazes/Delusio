@@ -191,7 +191,7 @@ layout_mode = 2
 focus_neighbor_top = NodePath("../BotaoModoEndless")
 focus_neighbor_bottom = NodePath("../BotaoConfiguracoes")
 theme_override_font_sizes/font_size = 20
-text = "MODO HISTÓRIA  [ EM BREVE ]"
+text = "MODO HISTÓRIA"
 alignment = 0
 
 [node name="BotaoConfiguracoes" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
@@ -217,7 +217,7 @@ custom_minimum_size = Vector2(360, 40)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.61, 0.58, 0.92)
 theme_override_font_sizes/font_size = 13
-text = "Debug Mode: modo temporário de validação contínua das mecânicas do jogo."
+text = "Debug Mode: ande livremente pelo mapa, mude o horário e interaja com as mecânicas."
 autowrap_mode = 2
 
 [node name="LabelRecordeEndless" type="Label" parent="MenuPrincipal/ColunaEsquerda"]

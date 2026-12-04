@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/environment/vaca_celeiro.gd" id="1_vaca_script"]
+[ext_resource type="PackedScene" uid="uid://ckfqh7yagd664" path="res://assets/vaca/vaca_dread_fields_animada.glb" id="2_vaca_glb"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_vaca_corpo"]
+size = Vector3(0.72, 1.42, 2.12)
+
+[node name="VacaCeleiro" type="StaticBody3D"]
+script = ExtResource("1_vaca_script")
+
+[node name="ModeloVaca" parent="." instance=ExtResource("2_vaca_glb")]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.71, -0.2)
+shape = SubResource("BoxShape3D_vaca_corpo")

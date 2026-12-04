@@ -20,6 +20,16 @@ extends MultiMeshInstance3D
 @export var altura_raycast: float = 80.0
 @export var mascara_colisao_chao: int = 1
 
+@export_group("Filtro de Chão e Objetos")
+## Nó do chão válido (ex: ../Cenario_ideia (1)/chao). Se definido, evita gerar grama sobre outros objetos.
+@export var no_chao: NodePath
+## Se true e no_chao estiver vazio, busca automaticamente um nó de chão ("chao", "terreno", "ground", "floor").
+@export var detectar_chao_automaticamente: bool = true
+## Ignora pontos onde o raycast de cima para baixo atinge primeiro um objeto que não faz parte do chão.
+@export var ignorar_quando_objeto_acima: bool = true
+## Fallback quando nenhum corpo de chão for identificado: ignora hits acima desta altura relativa ao nó (< 0 desativa).
+@export var tolerancia_altura_sem_chao: float = 0.25
+
 @export_group("Camadas de Altura (Média vs Matagal Alto)")
 @export var largura_tufo: float = 1.35
 @export var altura_tufo_base: float = 1.0
@@ -80,7 +90,9 @@ func gerar_vegetacao() -> void:
 	query.collision_mask = mascara_colisao_chao
 	query.collide_with_areas = false
 	query.collide_with_bodies = true
+	query.exclude = _coletar_rids_dinamicos()
 
+	var corpos_chao := _coletar_corpos_chao()
 	var tentativas_max := quantidade_tufos * 2
 	var tentativas := 0
 
@@ -103,6 +115,19 @@ func gerar_vegetacao() -> void:
 		var hit := space_state.intersect_ray(query)
 		if hit.is_empty():
 			continue
+
+		var colisor: Object = hit.get("collider")
+		if not corpos_chao.is_empty():
+			if not corpos_chao.has(colisor):
+				if ignorar_quando_objeto_acima:
+					continue
+				hit = _raycast_apenas_chao(space_state, query, corpos_chao)
+				if hit.is_empty():
+					continue
+		elif ignorar_quando_objeto_acima and tolerancia_altura_sem_chao >= 0.0:
+			var hit_pos: Vector3 = hit["position"]
+			if hit_pos.y > centro_global.y + tolerancia_altura_sem_chao:
+				continue
 
 		var pos_local := to_local(hit["position"])
 
@@ -136,6 +161,87 @@ func _obter_space_state() -> PhysicsDirectSpaceState3D:
 	if w3d == null:
 		return null
 	return w3d.direct_space_state
+
+
+func _obter_raiz_busca() -> Node:
+	if owner != null:
+		return owner
+	var tree := get_tree()
+	if tree != null:
+		if Engine.is_editor_hint() and tree.edited_scene_root != null:
+			return tree.edited_scene_root
+		if tree.current_scene != null:
+			return tree.current_scene
+	return get_parent()
+
+
+func _coletar_corpos_chao() -> Dictionary:
+	var corpos := {}
+	if not no_chao.is_empty():
+		var alvo := get_node_or_null(no_chao)
+		if alvo != null:
+			_registrar_colisores_recursivo(alvo, corpos)
+		return corpos
+
+	if not detectar_chao_automaticamente:
+		return corpos
+
+	var raiz := _obter_raiz_busca()
+	if raiz != null:
+		_buscar_nos_chao_recursivo(raiz, corpos)
+	return corpos
+
+
+func _buscar_nos_chao_recursivo(no: Node, corpos: Dictionary) -> void:
+	var nome_lower := no.name.to_lower()
+	if nome_lower == "chao" or nome_lower == "terreno" or nome_lower == "ground" or nome_lower == "floor":
+		_registrar_colisores_recursivo(no, corpos)
+		return
+	for filho in no.get_children():
+		_buscar_nos_chao_recursivo(filho, corpos)
+
+
+func _registrar_colisores_recursivo(no: Node, corpos: Dictionary) -> void:
+	if no is CollisionObject3D:
+		corpos[no] = true
+	for filho in no.get_children():
+		_registrar_colisores_recursivo(filho, corpos)
+
+
+func _coletar_rids_dinamicos() -> Array[RID]:
+	var rids: Array[RID] = []
+	var tree := get_tree()
+	if tree == null or Engine.is_editor_hint():
+		return rids
+	for grupo in ["player", "monstros"]:
+		for no in tree.get_nodes_in_group(grupo):
+			if no is CollisionObject3D:
+				rids.append((no as CollisionObject3D).get_rid())
+	return rids
+
+
+func _raycast_apenas_chao(space_state: PhysicsDirectSpaceState3D, query_base: PhysicsRayQueryParameters3D, corpos_chao: Dictionary) -> Dictionary:
+	var excluidos := query_base.exclude.duplicate()
+	var q := PhysicsRayQueryParameters3D.new()
+	q.from = query_base.from
+	q.to = query_base.to
+	q.collision_mask = query_base.collision_mask
+	q.collide_with_areas = query_base.collide_with_areas
+	q.collide_with_bodies = query_base.collide_with_bodies
+
+	for _tentativa in range(8):
+		q.exclude = excluidos
+		var hit := space_state.intersect_ray(q)
+		if hit.is_empty():
+			return {}
+		var colisor: Object = hit.get("collider")
+		if corpos_chao.has(colisor):
+			return hit
+		if hit.has("rid"):
+			excluidos.append(hit["rid"])
+		else:
+			break
+	return {}
 
 
 func _esta_em_exclusao(wx: float, wz: float) -> bool:

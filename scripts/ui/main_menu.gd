@@ -9,7 +9,7 @@ extends Control
 ## Caminho da cena 3D de Gameplay (Fazenda).
 @export_file("*.tscn") var cena_jogo: String = "res://scenes/levels/world.tscn"
 @export_file("*.tscn") var cena_historia: String = "res://scenes/levels/world.tscn"
-@export var modo_historia_disponivel: bool = false
+@export var modo_historia_disponivel: bool = true
 
 @export_group("Atmosfera 3D da Tela Título")
 @export var amplitude_respiracao_pos: float = 0.014
@@ -65,6 +65,8 @@ func _ready() -> void:
 	TemaSurvivalHorror.aplicar_tema_completo(self)
 	if not modo_historia_disponivel and botao_modo_historia != null:
 		botao_modo_historia.add_theme_color_override("font_color", TemaSurvivalHorror.COR_TEXTO_APAGADO)
+	if modo_historia_disponivel and botao_modo_historia != null and botao_modo_historia.text.contains("EM BREVE"):
+		botao_modo_historia.text = "MODO HISTÓRIA"
 
 	_conectar_sinais()
 	_inicializar_valores_ui()
@@ -141,8 +143,8 @@ func _conectar_sinais() -> void:
 		},
 		{
 			"botao": botao_modo_historia,
-			"texto": "Modo História (em desenvolvimento): será construído depois sobre a base validada no Debug Mode.",
-			"cor": TemaSurvivalHorror.COR_STATUS_AMBAR
+			"texto": "Modo História: viva a narrativa completa na fazenda, dia após dia, sem atalhos." if modo_historia_disponivel else "Modo História (em desenvolvimento): será construído depois sobre a base validada no Debug Mode.",
+			"cor": TemaSurvivalHorror.COR_TEXTO_NORMAL if modo_historia_disponivel else TemaSurvivalHorror.COR_STATUS_AMBAR
 		},
 		{
 			"botao": botao_configuracoes,

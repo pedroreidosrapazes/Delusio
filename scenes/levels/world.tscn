@@ -39,6 +39,14 @@
 [ext_resource type="PackedScene" path="res://scenes/props/lareira.tscn" id="46_lareira"]
 [ext_resource type="PackedScene" path="res://scenes/props/pilha_lenha.tscn" id="47_pilha_lenha"]
 [ext_resource type="PackedScene" path="res://scenes/props/poco.tscn" id="48_poco"]
+[ext_resource type="PackedScene" path="res://scenes/props/vaca_celeiro.tscn" id="49_vaca_celeiro"]
+[ext_resource type="PackedScene" path="res://scenes/props/fardo_feno.tscn" id="50_fardo_feno"]
+[ext_resource type="PackedScene" path="res://scenes/props/palha_chao.tscn" id="51_palha_chao"]
+[ext_resource type="PackedScene" path="res://scenes/props/cerca_baia.tscn" id="52_cerca_baia"]
+[ext_resource type="PackedScene" path="res://scenes/props/cocho_madeira.tscn" id="53_cocho_madeira"]
+[ext_resource type="PackedScene" path="res://scenes/props/porco_celeiro.tscn" id="54_porco_celeiro"]
+[ext_resource type="PackedScene" path="res://scenes/props/prop_rural_celeiro.tscn" id="55_prop_rural"]
+[ext_resource type="Texture2D" path="res://assets/props/celeiro/tex_lama_poca_dread.png" id="56_tex_lama"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.34
@@ -94,7 +102,41 @@ buffer = PackedFloat32Array(-0.27058798, 0, 0.86624104, -3.8540463, 0, 1.5799533
 [sub_resource type="BoxShape3D" id="BoxShape3D_janela_vig"]
 size = Vector3(1.4, 1.5, 0.6)
 
+[sub_resource type="BoxShape3D" id="BoxShape3D_celeiro_piso"]
+size = Vector3(9.8, 0.2, 7.03)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_celeiro_parede_ns"]
+size = Vector3(9.8, 4.0, 0.44)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_celeiro_parede_e"]
+size = Vector3(0.4, 4.0, 7.03)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_celeiro_oeste_n"]
+size = Vector3(0.37, 4.0, 1.64)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_celeiro_oeste_s"]
+size = Vector3(0.37, 4.0, 1.96)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_celeiro_verga"]
+size = Vector3(0.37, 2.0, 3.43)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mancha_lama"]
+transparency = 2
+alpha_scissor_threshold = 0.5
+alpha_antialiasing_mode = 0
+cull_mode = 2
+specular_mode = 2
+albedo_texture = ExtResource("56_tex_lama")
+metallic_specular = 0.0
+roughness = 1.0
+texture_filter = 0
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_mancha_lama"]
+material = SubResource("StandardMaterial3D_mancha_lama")
+size = Vector2(2.3, 1.55)
+
 [node name="World" type="Node3D" unique_id=1853283299]
+editable_instances = PackedStringArray("Cenario_ideia (1)")
 
 [node name="GameManager" type="Node" parent="." unique_id=901289966 node_paths=PackedStringArray("label_tarefas", "camera_player", "environment_noite", "radio", "raio_localizador")]
 script = ExtResource("1_gbfbk")
@@ -142,6 +184,12 @@ shape = SubResource("CapsuleShape3D_player")
 [node name="Cenario_ideia (1)" parent="." unique_id=744459673 instance=ExtResource("1_f3sb7")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.06005287, 0.5705967, 0.05769348)
 
+[node name="Celeiro" parent="Cenario_ideia (1)" index="0"]
+transform = Transform3D(-0.006606, 0, -0.24262, 0, 0.312056, 0, 0.24262, 0, -0.006606, 64.07291, 29.99518, 39.94854)
+
+[node name="Telhado" parent="Cenario_ideia (1)" index="1"]
+transform = Transform3D(-0.006606, 0, -0.265081, 0, 0.312056, 0, 0.24262, 0, -0.007217, 64.2467, 29.99518, 39.95327)
+
 [node name="HorizonteMontanhasFloresta" parent="." unique_id=2588387 instance=ExtResource("28_horizonte")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5705948, 53.891804)
 
@@ -150,6 +198,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5705948, 53.891804)
 material_override = ExtResource("30_mat_grama")
 cast_shadow = 0
 script = ExtResource("29_gerador_grama")
+no_chao = NodePath("../Cenario_ideia (1)/chao")
 raios_exclusao_circulares = Array[Vector3]([Vector3(28.4, 33.2, 13), Vector3(0.5, -10.5, 14), Vector3(22.5, -34.39, 2.2)])
 material_grama = ExtResource("30_mat_grama")
 
@@ -319,3 +368,196 @@ pixel_size = 1.0
 vignette_intensity = 0.25
 
 [node name="RaioLocalizador" parent="." unique_id=1356829276 instance=ExtResource("45_raio")]
+
+[node name="CeleiroInterior" type="Node3D" parent="." unique_id=1984726600]
+
+[node name="ColisoesCeleiro" type="StaticBody3D" parent="CeleiroInterior" unique_id=1984726611]
+
+[node name="PisoCeleiro" type="CollisionShape3D" parent="CeleiroInterior/ColisoesCeleiro" unique_id=1984726612]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 62.46, 0.485, 39.737)
+shape = SubResource("BoxShape3D_celeiro_piso")
+
+[node name="ParedeNorte" type="CollisionShape3D" parent="CeleiroInterior/ColisoesCeleiro" unique_id=1984726613]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 62.46, 2.585, 36.44)
+shape = SubResource("BoxShape3D_celeiro_parede_ns")
+
+[node name="ParedeSul" type="CollisionShape3D" parent="CeleiroInterior/ColisoesCeleiro" unique_id=1984726614]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 62.46, 2.585, 43.035)
+shape = SubResource("BoxShape3D_celeiro_parede_ns")
+
+[node name="ParedeLeste" type="CollisionShape3D" parent="CeleiroInterior/ColisoesCeleiro" unique_id=1984726615]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 67.16, 2.585, 39.737)
+shape = SubResource("BoxShape3D_celeiro_parede_e")
+
+[node name="ParedeOesteNorte" type="CollisionShape3D" parent="CeleiroInterior/ColisoesCeleiro" unique_id=1984726616]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.745, 2.585, 37.04)
+shape = SubResource("BoxShape3D_celeiro_oeste_n")
+
+[node name="ParedeOesteSul" type="CollisionShape3D" parent="CeleiroInterior/ColisoesCeleiro" unique_id=1984726617]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.745, 2.585, 42.27)
+shape = SubResource("BoxShape3D_celeiro_oeste_s")
+
+[node name="VergaPortaOeste" type="CollisionShape3D" parent="CeleiroInterior/ColisoesCeleiro" unique_id=1984726618]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.745, 4.635, 39.575)
+shape = SubResource("BoxShape3D_celeiro_verga")
+
+[node name="Divisorias" type="Node3D" parent="CeleiroInterior" unique_id=1984726619]
+
+[node name="CercaVacaPrincipal" parent="CeleiroInterior/Divisorias" unique_id=1984726620 instance=ExtResource("52_cerca_baia")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 63.15, 0.585, 38.92)
+comprimento = 7.1
+altura = 1.08
+semente = 31
+
+[node name="CercaVacaPorteira" parent="CeleiroInterior/Divisorias" unique_id=1984726621 instance=ExtResource("52_cerca_baia")]
+transform = Transform3D(0.913545, 0, -0.406737, 0, 1, 0, 0.406737, 0, 0.913545, 58.95, 0.585, 38.58)
+comprimento = 1.25
+altura = 1.05
+semente = 32
+
+[node name="CercaPorcoPrincipal" parent="CeleiroInterior/Divisorias" unique_id=1984726622 instance=ExtResource("52_cerca_baia")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 63.05, 0.585, 40.58)
+comprimento = 7.6
+altura = 0.86
+semente = 33
+
+[node name="CercaPorcoOeste" parent="CeleiroInterior/Divisorias" unique_id=1984726623 instance=ExtResource("52_cerca_baia")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 59.25, 0.585, 41.68)
+comprimento = 2.18
+altura = 0.86
+semente = 34
+
+[node name="BaiaVaca" type="Node3D" parent="CeleiroInterior" unique_id=1984726624]
+
+[node name="VacaCeleiro" parent="CeleiroInterior/BaiaVaca" unique_id=1984726601 instance=ExtResource("49_vaca_celeiro")]
+transform = Transform3D(-0.309017, 0, 0.951057, 0, 1, 0, -0.951057, 0, -0.309017, 62.85, 0.585, 37.68)
+
+[node name="CochoVaca" parent="CeleiroInterior/BaiaVaca" unique_id=1984726625 instance=ExtResource("53_cocho_madeira")]
+transform = Transform3D(0.139173, 0, 0.990268, 0, 1, 0, -0.990268, 0, 0.139173, 60.75, 0.585, 37.55)
+
+[node name="BaldeVaca" parent="CeleiroInterior/BaiaVaca" unique_id=1984726626 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 66.1, 0.585, 37.18)
+tipo_prop = 3
+
+[node name="FardoVaca1" parent="CeleiroInterior/BaiaVaca" unique_id=1984726606 instance=ExtResource("50_fardo_feno")]
+transform = Transform3D(0.951057, 0, 0.309017, 0, 1, 0, -0.309017, 0, 0.951057, 65.45, 0.585, 37.85)
+semente = 105
+
+[node name="FardoVaca2" parent="CeleiroInterior/BaiaVaca" unique_id=1984726607 instance=ExtResource("50_fardo_feno")]
+transform = Transform3D(0.374607, 0, -0.927184, 0, 1, 0, 0.927184, 0, 0.374607, 65.95, 0.585, 38.3)
+semente = 106
+
+[node name="PalhaBaiaVaca" parent="CeleiroInterior/BaiaVaca" unique_id=1984726608 instance=ExtResource("51_palha_chao")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 62.7, 0.585, 37.75)
+raio_espalhamento = Vector2(2.2, 0.95)
+quantidade_tufos = 26
+semente = 201
+
+[node name="ChiqueiroPorcos" type="Node3D" parent="CeleiroInterior" unique_id=1984726627]
+
+[node name="Porco1" parent="CeleiroInterior/ChiqueiroPorcos" unique_id=1984726628 instance=ExtResource("54_porco_celeiro")]
+transform = Transform3D(0.979579, 0, 0.318285, 0, 1.03, 0, -0.318285, 0, 0.979579, 62.2, 0.585, 41.68)
+animacao_inicial = &"Eat"
+offset_inicial_seg = 0.35
+velocidade_animacao = 0.88
+
+[node name="Porco2" parent="CeleiroInterior/ChiqueiroPorcos" unique_id=1984726629 instance=ExtResource("54_porco_celeiro")]
+transform = Transform3D(-0.492825, 0, -0.788685, 0, 0.93, 0, 0.788685, 0, -0.492825, 64.7, 0.585, 41.45)
+animacao_inicial = &"Idle"
+offset_inicial_seg = 1.1
+velocidade_animacao = 0.94
+
+[node name="Porco3" parent="CeleiroInterior/ChiqueiroPorcos" unique_id=1984726630 instance=ExtResource("54_porco_celeiro")]
+transform = Transform3D(-0.728282, 0, 0.655748, 0, 0.98, 0, -0.655748, 0, -0.728282, 60.35, 0.585, 41.52)
+animacao_inicial = &"Eat"
+offset_inicial_seg = 1.85
+velocidade_animacao = 0.82
+
+[node name="CochoPorcos" parent="CeleiroInterior/ChiqueiroPorcos" unique_id=1984726631 instance=ExtResource("53_cocho_madeira")]
+transform = Transform3D(0.999391, 0, 0.034899, 0, 1, 0, -0.034899, 0, 0.999391, 62.85, 0.585, 42.42)
+tipo_conteudo = 1
+tamanho = Vector3(1.45, 0.25, 0.44)
+
+[node name="ManchaLamaChiqueiro" type="MeshInstance3D" parent="CeleiroInterior/ChiqueiroPorcos" unique_id=1984726632]
+transform = Transform3D(0.984808, 0, -0.173648, 0, 1, 0, 0.173648, 0, 0.984808, 63.35, 0.589, 41.65)
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_mancha_lama")
+
+[node name="PalhaChiqueiro" parent="CeleiroInterior/ChiqueiroPorcos" unique_id=1984726609 instance=ExtResource("51_palha_chao")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 61.5, 0.585, 41.5)
+raio_espalhamento = Vector2(1.8, 0.85)
+quantidade_tufos = 18
+semente = 202
+
+[node name="PropsCorredorECantos" type="Node3D" parent="CeleiroInterior" unique_id=1984726633]
+
+[node name="FardoFeno1" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726602 instance=ExtResource("50_fardo_feno")]
+transform = Transform3D(0.990268, 0, 0.139173, 0, 1, 0, -0.139173, 0, 0.990268, 58.55, 0.585, 37.15)
+semente = 101
+
+[node name="FardoFeno2" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726603 instance=ExtResource("50_fardo_feno")]
+transform = Transform3D(0.994522, 0, -0.104528, 0, 1, 0, 0.104528, 0, 0.994522, 59.55, 0.585, 37.22)
+semente = 102
+
+[node name="FardoFeno3" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726604 instance=ExtResource("50_fardo_feno")]
+transform = Transform3D(0.970296, 0, 0.241922, 0, 1, 0, -0.241922, 0, 0.970296, 59.0, 1.085, 37.18)
+semente = 103
+
+[node name="FardoFeno4" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726605 instance=ExtResource("50_fardo_feno")]
+transform = Transform3D(0.275637, 0, 0.961262, 0, 1, 0, -0.961262, 0, 0.275637, 58.52, 0.585, 42.15)
+semente = 104
+
+[node name="PalhaEntrada" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726610 instance=ExtResource("51_palha_chao")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 58.95, 0.585, 37.75)
+raio_espalhamento = Vector2(1.1, 0.9)
+quantidade_tufos = 12
+semente = 203
+
+[node name="SacoRacao1" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726634 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(0.978148, 0, 0.207912, 0, 1, 0, -0.207912, 0, 0.978148, 61.45, 0.585, 39.12)
+semente = 401
+
+[node name="SacoRacao2" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726635 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(0.951057, 0, -0.309017, 0, 1, 0, 0.309017, 0, 0.951057, 61.95, 0.585, 39.15)
+semente = 402
+
+[node name="SacoRacao3" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726636 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(-0.978148, 0, 0.207912, 0, 1, 0, -0.207912, 0, -0.978148, 63.85, 0.585, 40.36)
+semente = 403
+
+[node name="SacoRacao4" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726637 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(-0.882948, 0, -0.469472, 0, 1, 0, 0.469472, 0, -0.882948, 64.35, 0.585, 40.34)
+semente = 404
+
+[node name="BarrilCeleiro" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726638 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 66.4, 0.585, 39.32)
+tipo_prop = 1
+
+[node name="Caixote1" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726639 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(0.990268, 0, 0.139173, 0, 1, 0, -0.139173, 0, 0.990268, 66.35, 0.585, 40.08)
+tipo_prop = 2
+
+[node name="Caixote2" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726640 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(0.978148, 0, -0.207912, 0, 1, 0, 0.207912, 0, 0.978148, 65.7, 0.585, 40.1)
+tipo_prop = 2
+
+[node name="Caixote3" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726641 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(0.927184, 0, 0.374607, 0, 1, 0, -0.374607, 0, 0.927184, 66.22, 1.085, 40.06)
+tipo_prop = 2
+
+[node name="AncinhoParede" parent="CeleiroInterior/PropsCorredorECantos" unique_id=1984726642 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(0, 0, 1, 0.207912, 0.978148, 0, -0.978148, 0.207912, 0, 58.25, 0.585, 41.48)
+tipo_prop = 4
+
+[node name="LampiaoCentral" parent="CeleiroInterior" unique_id=1984726643 instance=ExtResource("55_prop_rural")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 62.45, 3.65, 39.74)
+tipo_prop = 5
+gerar_colisao = false
+
+[node name="LuzLampiaoCeleiro" type="OmniLight3D" parent="CeleiroInterior/LampiaoCentral" unique_id=1984726644]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+light_color = Color(1, 0.666667, 0.333333, 1)
+light_energy = 0.65
+shadow_enabled = true
+omni_range = 7.0
+omni_attenuation = 1.4
