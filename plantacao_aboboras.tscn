@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://cas4c1u8sq2kn"]
 
 [ext_resource type="PackedScene" uid="uid://bqj25gprceo4o" path="res://assets/environment/plantacao/plantacao_aboboras.glb" id="1_3ume2"]
-[ext_resource type="Script" path="res://scripts/interactables/plantacao_aboboras_tarefa.gd" id="2_tarefa"]
+[ext_resource type="Script" path="res://scripts/interactables/plantacao_regar.gd" id="2_tarefa"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_canteiro"]
 size = Vector3(3.3, 0.45, 2.15)

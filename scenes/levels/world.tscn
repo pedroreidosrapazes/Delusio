@@ -47,6 +47,10 @@
 [ext_resource type="PackedScene" path="res://scenes/props/porco_celeiro.tscn" id="54_porco_celeiro"]
 [ext_resource type="PackedScene" path="res://scenes/props/prop_rural_celeiro.tscn" id="55_prop_rural"]
 [ext_resource type="Texture2D" path="res://assets/props/celeiro/tex_lama_poca_dread.png" id="56_tex_lama"]
+[ext_resource type="Script" path="res://scripts/interactables/balde_paiol.gd" id="57_balde_paiol"]
+[ext_resource type="PackedScene" path="res://assets/props/balde/balde_dread_fields.glb" id="58_balde_glb"]
+[ext_resource type="PackedScene" path="res://scenes/props/trigo_colhido.tscn" id="59_trigo_colhido"]
+[ext_resource type="PackedScene" path="res://scenes/props/comedouro_animais.tscn" id="60_comedouro_animais"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.34
@@ -101,6 +105,9 @@ buffer = PackedFloat32Array(-0.27058798, 0, 0.86624104, -3.8540463, 0, 1.5799533
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_janela_vig"]
 size = Vector3(1.4, 1.5, 0.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_balde_paiol"]
+size = Vector3(0.55, 0.55, 0.55)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_celeiro_piso"]
 size = Vector3(9.8, 0.2, 7.03)
@@ -301,6 +308,20 @@ transform = Transform3D(1, 0, 0, 0, 0.94, 0.34, 0, -0.34, 0.94, 0, 0, 0)
 [node name="CollisionShape3D" type="CollisionShape3D" parent="paiol/MachadoPaiol" unique_id=1315355315]
 shape = SubResource("BoxShape3D_janela_vig")
 
+[node name="BaldePaiol" type="StaticBody3D" parent="paiol" unique_id=1984726700]
+transform = Transform3D(0.927184, 0, -0.374607, 0, 1, 0, 0.374607, 0, 0.927184, -0.95, 0.29, -1.05)
+script = ExtResource("57_balde_paiol")
+som_pegar = ExtResource("43_som_pegar_ferramenta")
+
+[node name="BaldeModelo" parent="paiol/BaldePaiol" unique_id=1984726701 instance=ExtResource("58_balde_glb")]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="paiol/BaldePaiol" unique_id=1984726702]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0)
+shape = SubResource("BoxShape3D_balde_paiol")
+
+[node name="TrigoColhido" parent="paiol" unique_id=1984726703 instance=ExtResource("59_trigo_colhido")]
+transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, 1.15, 0.29, 1.1)
+
 [node name="plantacao_aboboras" parent="." unique_id=53389048 instance=ExtResource("19_btahq")]
 transform = Transform3D(-1.5719545, 0, 1.6789753, 0, 2.3, 0, -1.6789753, 0, -1.5719545, 49.736843, 0.61059433, 62.322594)
 
@@ -432,7 +453,7 @@ semente = 34
 [node name="VacaCeleiro" parent="CeleiroInterior/BaiaVaca" unique_id=1984726601 instance=ExtResource("49_vaca_celeiro")]
 transform = Transform3D(-0.309017, 0, 0.951057, 0, 1, 0, -0.951057, 0, -0.309017, 62.85, 0.585, 37.68)
 
-[node name="CochoVaca" parent="CeleiroInterior/BaiaVaca" unique_id=1984726625 instance=ExtResource("53_cocho_madeira")]
+[node name="ComedouroAnimais" parent="CeleiroInterior/BaiaVaca" unique_id=1984726625 instance=ExtResource("60_comedouro_animais")]
 transform = Transform3D(0.139173, 0, 0.990268, 0, 1, 0, -0.990268, 0, 0.139173, 60.75, 0.585, 37.55)
 
 [node name="BaldeVaca" parent="CeleiroInterior/BaiaVaca" unique_id=1984726626 instance=ExtResource("55_prop_rural")]

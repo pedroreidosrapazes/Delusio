@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/interactables/comedouro_animais.gd" id="1_comedouro"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_comedouro"]
+size = Vector3(1.27, 0.72, 0.66)
+
+[node name="ComedouroAnimais" type="StaticBody3D"]
+script = ExtResource("1_comedouro")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.36, 0)
+shape = SubResource("BoxShape3D_comedouro")

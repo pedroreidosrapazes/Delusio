@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/interactables/trigo_colhido.gd" id="1_trigo"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_trigo"]
+size = Vector3(0.55, 0.84, 0.55)
+
+[node name="TrigoColhido" type="StaticBody3D"]
+script = ExtResource("1_trigo")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+shape = SubResource("BoxShape3D_trigo")

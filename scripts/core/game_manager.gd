@@ -48,6 +48,16 @@ var modo_noturno: int = ModoNoturno.NENHUM
 	"consertar_cerca",
 	"consertar_caixa_agua"
 ]
+@export var ordem_tarefas_dia_2: Array[String] = [
+	"abastecer_comedouro",
+	"pegar_foice",
+	"rocar_mato",
+	"pegar_machado",
+	"cortar_lenha",
+	"regar_horta",
+	"consertar_cerca",
+	"consertar_caixa_agua"
+]
 
 @export_category("Aquecimento Noturno / Lareira")
 @export var exigir_lareira_acesa_para_dormir: bool = true
@@ -66,6 +76,15 @@ var lareira_acesa: bool = false
 var precisa_aquecer: bool = false
 var jogador_com_lenha: bool = false
 
+var regador_testado: bool = false
+var jogador_com_balde: bool = false
+var balde_com_agua: bool = false
+var plantas_regadas: bool = false
+
+var jogador_com_trigo: bool = false
+var comedouro_abastecido: bool = false
+var _aguardando_boletim_dia2: bool = false
+
 var tarefas_concluidas: int = 0
 var horario_atual: int = 0
 var tempo_dia_restante: float = 360.0
@@ -83,6 +102,7 @@ const INTRO_DIA1_CONTROLLER := preload("res://scripts/core/intro_dia1_controller
 const RAIO_LOCALIZADOR_SCRIPT := preload("res://scripts/visual/raio_localizador.gd")
 const CENA_PESADELO_PATH: String = "res://scenes/levels/pesadelo.tscn"
 const NOMES_TAREFAS_PADRAO := {
+	"abastecer_comedouro": "Abastecer o comedouro com o trigo colhido",
 	"pegar_foice": "Pegar foice no paiol",
 	"rocar_mato": "Roçar plantação",
 	"pegar_machado": "Pegar machado no paiol",
@@ -267,6 +287,9 @@ func _ao_ouvir_radio(_dia: int = 1) -> void:
 
 
 func _ao_radio_transmissao_finalizada() -> void:
+	if _aguardando_boletim_dia2:
+		concluir_boletim_matinal_dia2()
+		return
 	if jogo_encerrado or em_pesadelo or evento_madrugada_ativo or horario_atual >= 2:
 		return
 	if not _tarefas_liberadas or tarefas_concluidas >= tarefas_totais:
@@ -274,6 +297,14 @@ func _ao_radio_transmissao_finalizada() -> void:
 	if radio != null and radio.has_method("iniciar_musica_programacao"):
 		if not (radio.has_method("esta_tocando_musica_programacao") and radio.esta_tocando_musica_programacao()):
 			radio.iniciar_musica_programacao()
+
+
+func concluir_boletim_matinal_dia2() -> void:
+	_aguardando_boletim_dia2 = false
+	for porta in _coletar_portas_casa():
+		if "bloqueada" in porta:
+			porta.bloqueada = false
+	ativar_sequencia_tarefas_dia()
 
 
 func _ao_clima_mudar_horario(estado: int) -> void:
@@ -378,7 +409,7 @@ func _desativar_ameacas_e_eventos_noite() -> void:
 
 
 func deve_bloquear_portas_intro() -> bool:
-	return intro_dia1 != null and intro_dia1.deve_bloquear_portas()
+	return _aguardando_boletim_dia2 or (intro_dia1 != null and intro_dia1.deve_bloquear_portas())
 
 
 func _ao_aplicar_escolha_medicamentos(_opcao: int, _resultado: Dictionary) -> void:
@@ -531,6 +562,7 @@ func iniciar_novo_dia() -> void:
 	lareira_acesa = false
 	precisa_aquecer = false
 	jogador_com_lenha = false
+	resetar_estado_rega()
 	_desativar_ameacas_e_eventos_noite()
 
 	var mult_t: float = 0.0
@@ -589,6 +621,11 @@ func iniciar_novo_dia() -> void:
 			debug_ordem_livre_tarefas = true
 			debug_interacao_livre = true
 
+	_aguardando_boletim_dia2 = (
+		dia_atual == 2
+		and not esta_em_sandbox_debug()
+		and DisplayServer.get_name() != "headless"
+	)
 	_resetar_portas_fechadas()
 	if gerenciador_misterio != null:
 		gerenciador_misterio.atualizar_lucidez_por_medicamentos(gerenciador_medicamentos)
@@ -598,7 +635,10 @@ func iniciar_novo_dia() -> void:
 			intro_dia1.iniciar_introducao()
 		else:
 			intro_dia1.encerrar_se_ativa()
-	_tarefas_liberadas = esta_em_sandbox_debug() or not (dia_atual == 1 and intro_dia1 != null and intro_dia1.esta_ativa_no_dia_1())
+	_tarefas_liberadas = esta_em_sandbox_debug() or (
+		not _aguardando_boletim_dia2
+		and not (dia_atual == 1 and intro_dia1 != null and intro_dia1.esta_ativa_no_dia_1())
+	)
 	if esta_em_sandbox_debug():
 		debug_destrancar_todas_portas()
 		_processar_desbloqueio_lanterna_horario(0)
@@ -653,7 +693,10 @@ func _reconstruir_fila_tarefas_dia() -> void:
 	_fila_tarefas_ativa.clear()
 	_tarefas_concluidas_ids.clear()
 	_indice_tarefa_atual = 0
-	for item in ordem_tarefas_dia:
+	var lista_origem: Array[String] = ordem_tarefas_dia
+	if dia_atual >= 2 and not ordem_tarefas_dia_2.is_empty():
+		lista_origem = ordem_tarefas_dia_2
+	for item in lista_origem:
 		var id_limpo := str(item).strip_edges()
 		if not id_limpo.is_empty() and not _fila_tarefas_ativa.has(id_limpo):
 			_fila_tarefas_ativa.append(id_limpo)
@@ -778,6 +821,8 @@ func obter_lista_tarefas_ordenadas() -> Array[Dictionary]:
 			if not is_instance_valid(no):
 				continue
 			var id_no := str(no.get("id_tarefa")) if ("id_tarefa" in no) else ""
+			if id_no == "abastecer_comedouro" and dia_atual < 2:
+				continue
 			if not id_no.is_empty() and ids_processados.has(id_no):
 				continue
 			var nome := str(no.name)
@@ -879,6 +924,19 @@ func obter_raio_localizador() -> Node3D:
 	return _garantir_raio_localizador()
 
 
+func resetar_estado_rega() -> void:
+	regador_testado = false
+	jogador_com_balde = false
+	balde_com_agua = false
+	plantas_regadas = false
+	jogador_com_trigo = false
+	comedouro_abastecido = false
+
+
+func atualizar_alvo_raio_localizador() -> void:
+	_atualizar_raio_localizador()
+
+
 func _atualizar_raio_localizador() -> void:
 	var raio := _garantir_raio_localizador()
 	if raio == null:
@@ -891,6 +949,10 @@ func _atualizar_raio_localizador() -> void:
 		raio.desativar()
 		return
 	var alvo := obter_no_tarefa(id_atual)
+	if alvo != null and alvo.has_method("obter_alvo_raio_localizador"):
+		var alvo_dinamico: Node3D = alvo.obter_alvo_raio_localizador() as Node3D
+		if alvo_dinamico != null:
+			alvo = alvo_dinamico
 	if alvo != null:
 		raio.ativar_em_alvo(alvo)
 	else:
@@ -946,7 +1008,9 @@ func concluir_tarefa(id_tarefa: String = "") -> void:
 				"cortar_lenha":
 					msg_p = "Lenha pronta para a noite."
 				"regar_horta":
-					msg_p = "As plantas estão regadas."
+					msg_p = "Plantas regadas."
+				"abastecer_comedouro":
+					msg_p = "Comedouro abastecido. Pelo menos os animais estão alimentados."
 				"consertar_cerca":
 					msg_p = "A cerca está firme de novo."
 			mostrar_pensamento(msg_p, 3.0)
@@ -969,6 +1033,8 @@ func atualizar_hud() -> void:
 			msg = _mensagem_portas_abertas(estado_madrugada)
 		else:
 			msg = "Porta fechada. Volte para a cama e durma."
+	elif _aguardando_boletim_dia2:
+		msg = "Ouça o boletim matinal no rádio."
 	elif intro_dia1 != null and intro_dia1.esta_ativa_no_dia_1():
 		match intro_dia1.etapa_atual:
 			IntroDia1Controller.Etapa.AGUARDANDO_PILULAS:
@@ -998,11 +1064,18 @@ func atualizar_hud() -> void:
 				else:
 					msg = "A noite caiu. Volte para dentro de casa e vá dormir."
 	else:
-		var nome_atual := obter_nome_tarefa_atual()
-		if not nome_atual.is_empty():
-			msg = "Tarefa (%d/%d): %s" % [mini(tarefas_concluidas + 1, tarefas_totais), tarefas_totais, nome_atual]
+		var id_atual_hud := obter_id_tarefa_atual()
+		if id_atual_hud == "abastecer_comedouro":
+			if not jogador_com_trigo:
+				msg = "Pegue o trigo colhido do dia anterior para alimentar os animais."
+			else:
+				msg = "Abasteça o comedouro dos animais no celeiro."
 		else:
-			msg = "Tarefas da Fazenda (%d/%d)" % [tarefas_concluidas, tarefas_totais]
+			var nome_atual := obter_nome_tarefa_atual()
+			if not nome_atual.is_empty():
+				msg = "Tarefa (%d/%d): %s" % [mini(tarefas_concluidas + 1, tarefas_totais), tarefas_totais, nome_atual]
+			else:
+				msg = "Tarefas da Fazenda (%d/%d)" % [tarefas_concluidas, tarefas_totais]
 
 	if label_tarefas:
 		label_tarefas.text = msg
@@ -1756,6 +1829,7 @@ func debug_resetar_tarefas_dia() -> void:
 	if not esta_em_modo_debug() or jogo_encerrado or get_tree() == null:
 		return
 	tarefas_concluidas = 0
+	resetar_estado_rega()
 	_reconstruir_fila_tarefas_dia()
 	_tarefas_liberadas = true
 	for t in get_tree().get_nodes_in_group("tarefas"):

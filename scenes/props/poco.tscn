@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://assets/poco/poco_dread_fields.glb" id="1_poco_glb"]
+[ext_resource type="Script" path="res://scripts/interactables/poco_interativo.gd" id="2_poco_interativo"]
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_base_poco"]
 height = 0.9
@@ -17,6 +18,7 @@ size = Vector3(1.66, 0.6, 1.4)
 [node name="ModeloPoco" parent="." instance=ExtResource("1_poco_glb")]
 
 [node name="ColisaoPoco" type="StaticBody3D" parent="."]
+script = ExtResource("2_poco_interativo")
 
 [node name="ColisaoBase" type="CollisionShape3D" parent="ColisaoPoco"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)

@@ -48,9 +48,17 @@ var _luz_lanterna_acesa: bool = false
 @export var reticula: ColorRect
 @export var label_aviso: Label
 
+const CENA_BALDE_MAO: PackedScene = preload("res://assets/props/balde/balde_dread_fields.glb")
+const TEX_TRIGO_COLHIDO: Texture2D = preload("res://assets/props/celeiro/tex_trigo_colhido_dread.png")
+
 var tem_foice: bool = false
 var tem_machado: bool = false
+var tem_balde: bool = false
+var balde_cheio: bool = false
+var tem_trigo: bool = false
 var _foice_mao: Node3D = null
+var _balde_mao: Node3D = null
+var _trigo_mao: Node3D = null
 var _tween_foice: Tween = null
 var _tween_aviso: Tween = null
 var _rot_foice_base: Vector3 = Vector3(-0.18, 0.25, 0.15)
@@ -894,6 +902,103 @@ func _garantir_machado_visual() -> Node3D:
 		machado.visible = false
 		camera.add_child(machado)
 	return machado
+
+
+func definir_balde_visual(segurando: bool, com_agua: bool = false) -> void:
+	tem_balde = segurando
+	balde_cheio = segurando and com_agua
+	var balde := _garantir_balde_visual()
+	if balde == null:
+		return
+	var alca := balde.find_child("Balde_Alca", true, false) as Node3D
+	if alca != null:
+		alca.rotation_degrees = Vector3.ZERO
+	var agua := balde.find_child("Balde_Agua", true, false) as Node3D
+	if agua != null:
+		agua.visible = balde_cheio
+	balde.visible = tem_balde
+
+
+func atualizar_agua_balde_visual(com_agua: bool) -> void:
+	definir_balde_visual(tem_balde, com_agua)
+
+
+func _garantir_balde_visual() -> Node3D:
+	if camera == null:
+		return null
+	if _balde_mao != null and is_instance_valid(_balde_mao):
+		return _balde_mao
+	_balde_mao = camera.get_node_or_null("BaldeMao") as Node3D
+	if _balde_mao == null:
+		var inst := CENA_BALDE_MAO.instantiate() as Node3D
+		if inst == null:
+			return null
+		inst.name = "BaldeMao"
+		inst.position = Vector3(-0.29, -0.35, -0.48)
+		inst.rotation_degrees = Vector3(4.0, 14.0, -4.0)
+		inst.scale = Vector3(0.76, 0.76, 0.76)
+		inst.visible = false
+		camera.add_child(inst)
+		_balde_mao = inst
+		_aplicar_materiais_balde_dread(_balde_mao)
+	return _balde_mao
+
+
+func _aplicar_materiais_balde_dread(raiz: Node) -> void:
+	if raiz is MeshInstance3D:
+		var mi := raiz as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is BaseMaterial3D:
+					var cop := (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+					cop.roughness = 1.0
+					cop.metallic = 0.0
+					cop.metallic_specular = 0.0
+					cop.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+					cop.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+					mi.set_surface_override_material(s, cop)
+	for filho in raiz.get_children():
+		_aplicar_materiais_balde_dread(filho)
+
+
+func definir_trigo_visual(segurando: bool) -> void:
+	tem_trigo = segurando
+	var trigo := _garantir_trigo_visual()
+	if trigo != null:
+		trigo.visible = tem_trigo
+
+
+func _garantir_trigo_visual() -> Node3D:
+	if camera == null:
+		return null
+	if _trigo_mao != null and is_instance_valid(_trigo_mao):
+		return _trigo_mao
+	_trigo_mao = camera.get_node_or_null("TrigoMao") as Node3D
+	if _trigo_mao == null:
+		var mi := MeshInstance3D.new()
+		mi.name = "TrigoMao"
+		var cyl := CylinderMesh.new()
+		cyl.radial_segments = 8
+		cyl.rings = 2
+		cyl.top_radius = 0.085
+		cyl.bottom_radius = 0.105
+		cyl.height = 0.34
+		mi.mesh = cyl
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = TEX_TRIGO_COLHIDO
+		mat.roughness = 1.0
+		mat.metallic = 0.0
+		mat.metallic_specular = 0.0
+		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		mi.material_override = mat
+		mi.position = Vector3(-0.28, -0.30, -0.46)
+		mi.rotation_degrees = Vector3(16.0, 12.0, -14.0)
+		mi.visible = false
+		camera.add_child(mi)
+		_trigo_mao = mi
+	return _trigo_mao
 
 
 func _tentar_rachar_lenha_mirando() -> bool:
