@@ -51,6 +51,8 @@
 [ext_resource type="PackedScene" path="res://assets/props/balde/balde_dread_fields.glb" id="58_balde_glb"]
 [ext_resource type="PackedScene" path="res://scenes/props/trigo_colhido.tscn" id="59_trigo_colhido"]
 [ext_resource type="PackedScene" path="res://scenes/props/comedouro_animais.tscn" id="60_comedouro_animais"]
+[ext_resource type="PackedScene" path="res://scenes/props/tabuas_paiol.tscn" id="61_tabuas_paiol"]
+[ext_resource type="PackedScene" path="res://scenes/props/janela_aberta.tscn" id="62_janela_aberta"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.34
@@ -265,6 +267,9 @@ transform = Transform3D(0.54999983, 2.7939677e-09, 0, 0, 0.55, 0, 1.1175871e-08,
 [node name="Lareira" parent="Casa _final-col" unique_id=1984726510 instance=ExtResource("46_lareira")]
 transform = Transform3D(0.548, 0, 0, 0, 0.548, 0, 0, 0, 0.548, -0.9999552, 0, -2.026637)
 
+[node name="JanelaAberta" parent="Casa _final-col" unique_id=1984726705 instance=ExtResource("62_janela_aberta")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.091, 0.984, -2.05)
+
 [node name="caixa_da_agua" parent="." unique_id=1701788918 instance=ExtResource("20_caixa")]
 transform = Transform3D(-0.033778448, 0, 0.5439522, 0, 0.545, 0, -0.5439522, 0, -0.033778448, 46.641285, 0.47479892, 6.922632)
 
@@ -321,6 +326,9 @@ shape = SubResource("BoxShape3D_balde_paiol")
 
 [node name="TrigoColhido" parent="paiol" unique_id=1984726703 instance=ExtResource("59_trigo_colhido")]
 transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, 1.15, 0.29, 1.1)
+
+[node name="TabuasPaiol" parent="paiol" unique_id=1984726704 instance=ExtResource("61_tabuas_paiol")]
+transform = Transform3D(0.978148, 0, 0.207912, 0, 1, 0, -0.207912, 0, 0.978148, -1.15, 0.29, -1.95)
 
 [node name="plantacao_aboboras" parent="." unique_id=53389048 instance=ExtResource("19_btahq")]
 transform = Transform3D(-1.5719545, 0, 1.6789753, 0, 2.3, 0, -1.6789753, 0, -1.5719545, 49.736843, 0.61059433, 62.322594)

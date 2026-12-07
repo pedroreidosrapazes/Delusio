@@ -30,6 +30,7 @@ const IDS_SFX: Array[StringName] = [
 	&"tarefa_cerca",
 	&"tarefa_bomba",
 	&"tarefa_cocho",
+	&"tarefa_janela",
 	&"fita_silver_tape",
 	&"vazamento_agua_loop",
 	&"item_coletar",
@@ -192,6 +193,8 @@ static func _especificacao_sfx(id: StringName) -> Dictionary:
 			return {"dur": 0.38, "f0": 320.0, "f1": 160.0, "harm": 2.35, "tom": 0.72, "ruido": 0.28, "lp": 0.50, "atk": 0.005, "dec": 11.0, "pulso2": 0.16, "f2": 480.0, "ganho": 0.35}
 		&"tarefa_cocho":
 			return {"dur": 0.35, "f0": 240.0, "f1": 140.0, "tom": 0.18, "ruido": 0.82, "lp": 0.30, "mod_freq": 15.0, "atk": 0.015, "dec": 7.5, "ganho": 0.30}
+		&"tarefa_janela":
+			return {"dur": 0.38, "f0": 480.0, "f1": 165.0, "harm": 1.6, "tom": 0.52, "ruido": 0.48, "lp": 0.56, "atk": 0.003, "dec": 18.0, "pulso2": 0.16, "f2": 430.0, "ganho": 0.40}
 		&"fita_silver_tape":
 			return {"dur": 0.32, "f0": 1400.0, "f1": 900.0, "tom": 0.12, "ruido": 0.88, "lp": 0.72, "mod_freq": 22.0, "atk": 0.01, "dec": 8.5, "ganho": 0.30}
 		&"vazamento_agua_loop":

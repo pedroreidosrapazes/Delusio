@@ -50,15 +50,18 @@ var _luz_lanterna_acesa: bool = false
 
 const CENA_BALDE_MAO: PackedScene = preload("res://assets/props/balde/balde_dread_fields.glb")
 const TEX_TRIGO_COLHIDO: Texture2D = preload("res://assets/props/celeiro/tex_trigo_colhido_dread.png")
+const TEX_MADEIRA_TABUAS: Texture2D = preload("res://assets/props/celeiro/tex_madeira_baia_dread.png")
 
 var tem_foice: bool = false
 var tem_machado: bool = false
 var tem_balde: bool = false
 var balde_cheio: bool = false
 var tem_trigo: bool = false
+var tem_tabuas: bool = false
 var _foice_mao: Node3D = null
 var _balde_mao: Node3D = null
 var _trigo_mao: Node3D = null
+var _tabuas_mao: Node3D = null
 var _tween_foice: Tween = null
 var _tween_aviso: Tween = null
 var _rot_foice_base: Vector3 = Vector3(-0.18, 0.25, 0.15)
@@ -999,6 +1002,56 @@ func _garantir_trigo_visual() -> Node3D:
 		camera.add_child(mi)
 		_trigo_mao = mi
 	return _trigo_mao
+
+
+## Exibe ou oculta o feixe de tábuas carregado na lateral da câmera.
+func definir_tabuas_visual(segurando: bool) -> void:
+	tem_tabuas = segurando
+	var tabuas := _garantir_tabuas_visual()
+	if tabuas != null:
+		tabuas.visible = tem_tabuas
+
+
+func _garantir_tabuas_visual() -> Node3D:
+	if camera == null:
+		return null
+	if _tabuas_mao != null and is_instance_valid(_tabuas_mao):
+		return _tabuas_mao
+	_tabuas_mao = camera.get_node_or_null("TabuasMao") as Node3D
+	if _tabuas_mao == null:
+		var raiz := Node3D.new()
+		raiz.name = "TabuasMao"
+		raiz.position = Vector3(-0.30, -0.28, -0.48)
+		raiz.rotation_degrees = Vector3(12.0, 16.0, -10.0)
+
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = TEX_MADEIRA_TABUAS
+		mat.roughness = 1.0
+		mat.metallic = 0.0
+		mat.metallic_specular = 0.0
+		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+
+		var specs := [
+			{"pos": Vector3(0.0, 0.0, 0.0), "size": Vector3(0.085, 0.024, 0.44), "rot": Vector3(0.0, 0.0, 0.0)},
+			{"pos": Vector3(0.022, 0.026, -0.015), "size": Vector3(0.082, 0.024, 0.42), "rot": Vector3(0.02, -0.06, 0.08)},
+		]
+		for i in range(specs.size()):
+			var spec: Dictionary = specs[i]
+			var mi := MeshInstance3D.new()
+			mi.name = "TabuaMao_%d" % i
+			var box := BoxMesh.new()
+			box.size = spec["size"]
+			mi.mesh = box
+			mi.material_override = mat
+			mi.position = spec["pos"]
+			mi.rotation = spec["rot"]
+			raiz.add_child(mi)
+
+		raiz.visible = false
+		camera.add_child(raiz)
+		_tabuas_mao = raiz
+	return _tabuas_mao
 
 
 func _tentar_rachar_lenha_mirando() -> bool:

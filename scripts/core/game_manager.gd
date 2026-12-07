@@ -50,6 +50,7 @@ var modo_noturno: int = ModoNoturno.NENHUM
 ]
 @export var ordem_tarefas_dia_2: Array[String] = [
 	"abastecer_comedouro",
+	"construir_janela",
 	"pegar_foice",
 	"rocar_mato",
 	"pegar_machado",
@@ -83,6 +84,8 @@ var plantas_regadas: bool = false
 
 var jogador_com_trigo: bool = false
 var comedouro_abastecido: bool = false
+var jogador_com_tabuas: bool = false
+var janela_fechada: bool = false
 var _aguardando_boletim_dia2: bool = false
 
 var tarefas_concluidas: int = 0
@@ -103,6 +106,7 @@ const RAIO_LOCALIZADOR_SCRIPT := preload("res://scripts/visual/raio_localizador.
 const CENA_PESADELO_PATH: String = "res://scenes/levels/pesadelo.tscn"
 const NOMES_TAREFAS_PADRAO := {
 	"abastecer_comedouro": "Abastecer o comedouro com o trigo colhido",
+	"construir_janela": "Fechar a janela aberta da casa",
 	"pegar_foice": "Pegar foice no paiol",
 	"rocar_mato": "Roçar plantação",
 	"pegar_machado": "Pegar machado no paiol",
@@ -821,7 +825,7 @@ func obter_lista_tarefas_ordenadas() -> Array[Dictionary]:
 			if not is_instance_valid(no):
 				continue
 			var id_no := str(no.get("id_tarefa")) if ("id_tarefa" in no) else ""
-			if id_no == "abastecer_comedouro" and dia_atual < 2:
+			if (id_no == "abastecer_comedouro" or id_no == "construir_janela") and dia_atual < 2:
 				continue
 			if not id_no.is_empty() and ids_processados.has(id_no):
 				continue
@@ -931,6 +935,8 @@ func resetar_estado_rega() -> void:
 	plantas_regadas = false
 	jogador_com_trigo = false
 	comedouro_abastecido = false
+	jogador_com_tabuas = false
+	janela_fechada = false
 
 
 func atualizar_alvo_raio_localizador() -> void:
@@ -1011,6 +1017,8 @@ func concluir_tarefa(id_tarefa: String = "") -> void:
 					msg_p = "Plantas regadas."
 				"abastecer_comedouro":
 					msg_p = "Comedouro abastecido. Pelo menos os animais estão alimentados."
+				"construir_janela":
+					msg_p = "Pronto, a janela está fechada. Pelo menos ninguém entra por aqui agora."
 				"consertar_cerca":
 					msg_p = "A cerca está firme de novo."
 			mostrar_pensamento(msg_p, 3.0)
@@ -1070,6 +1078,11 @@ func atualizar_hud() -> void:
 				msg = "Pegue o trigo colhido do dia anterior para alimentar os animais."
 			else:
 				msg = "Abasteça o comedouro dos animais no celeiro."
+		elif id_atual_hud == "construir_janela":
+			if not jogador_com_tabuas:
+				msg = "Pegue tábuas de madeira no paiol para fechar a janela aberta da casa."
+			else:
+				msg = "Vá até a janela aberta da casa e pregue as tábuas."
 		else:
 			var nome_atual := obter_nome_tarefa_atual()
 			if not nome_atual.is_empty():

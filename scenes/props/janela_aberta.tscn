@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/interactables/janela_aberta.gd" id="1_janela"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_janela_interacao"]
+size = Vector3(1.684, 0.789, 0.255)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_janela_instalada"]
+size = Vector3(1.684, 0.789, 0.195)
+
+[node name="JanelaAberta" type="StaticBody3D"]
+script = ExtResource("1_janela")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_janela_interacao")
+
+[node name="TabuasJanelaInstaladas" type="Node3D" parent="."]
+visible = false
+
+[node name="ColisaoFisica" type="StaticBody3D" parent="TabuasJanelaInstaladas"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TabuasJanelaInstaladas/ColisaoFisica"]
+shape = SubResource("BoxShape3D_janela_instalada")
+disabled = true
+
+[node name="AudioMartelar" type="AudioStreamPlayer3D" parent="."]
+max_distance = 18.0
