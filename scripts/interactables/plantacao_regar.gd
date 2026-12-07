@@ -47,6 +47,8 @@ func obter_alvo_raio_localizador() -> Node3D:
 
 
 func interagir(jogador: Node3D = null) -> void:
+	if GameManager.instance != null and GameManager.instance.dia_atual != 1:
+		return
 	if not pode_interagir():
 		return
 	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
@@ -119,20 +121,28 @@ func _executar_falha_regador(jogador: Node3D) -> void:
 
 func resetar_tarefa() -> void:
 	_token_animacao += 1
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	var ativa_dia_1 := dia == 1
+	if ativa_dia_1:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
 	regador_testado = false
 	jogador_com_balde = false
 	balde_com_agua = false
-	plantas_regadas = false
-	concluida = false
-	interacao_ativa = true
+	plantas_regadas = not ativa_dia_1
+	concluida = not ativa_dia_1
+	interacao_ativa = ativa_dia_1
 	nome_exibicao = "Regar as plantas"
 	prompt_interacao = "Regar Plantas"
 	_definir_animacao_regar_ativa(false)
-	_aplicar_solo_molhado(false)
+	_aplicar_solo_molhado(not ativa_dia_1)
 
 	for child in find_children("*", "CollisionShape3D"):
 		if child is CollisionShape3D:
-			(child as CollisionShape3D).disabled = false
+			(child as CollisionShape3D).disabled = not ativa_dia_1
 
 	_sincronizar_para_manager()
 

@@ -207,7 +207,15 @@ func obter_loot_table_rara() -> Array[StringName]:
 	return lista
 
 
+func _eh_modo_historia_ativo() -> bool:
+	if GameManager.instance != null:
+		return GameManager.instance.modo_jogo == GameManager.ModoJogo.HISTORIA
+	return GameManager.modo_jogo_selecionado == GameManager.ModoJogo.HISTORIA
+
+
 func calcular_chance_rara() -> float:
+	if _eh_modo_historia_ativo():
+		return 0.0
 	var chance: float = 0.02 + float(streak_high_roller) * 0.03
 	if tem_trait(&"sorte_do_abismo"):
 		chance += 0.06
@@ -215,11 +223,12 @@ func calcular_chance_rara() -> float:
 
 
 func sortear_pilula() -> StringName:
-	var chance_rara := calcular_chance_rara()
-	if randf() < chance_rara:
-		var rara := obter_loot_table_rara()
-		if rara.size() > 0:
-			return rara[randi() % rara.size()]
+	if not _eh_modo_historia_ativo():
+		var chance_rara := calcular_chance_rara()
+		if randf() < chance_rara:
+			var rara := obter_loot_table_rara()
+			if rara.size() > 0:
+				return rara[randi() % rara.size()]
 
 	var padrao := obter_loot_table_padrao()
 	return padrao[randi() % padrao.size()]
@@ -295,6 +304,12 @@ func aplicar_escolha(opcao: int, vidros_sorteados: Dictionary = {}) -> Dictionar
 				adicionar_trait(sorteado)
 
 	limpar_efeitos_diarios()
+	if _eh_modo_historia_ativo():
+		var padrao := obter_loot_table_padrao()
+		for i in range(pilulas_escolhidas.size()):
+			var p_id := pilulas_escolhidas[i]
+			if CATALOGO.has(p_id) and bool(CATALOGO[p_id].get("raro", false)) and not padrao.is_empty():
+				pilulas_escolhidas[i] = padrao[randi() % padrao.size()]
 	pilulas_consumidas_hoje = pilulas_escolhidas.duplicate()
 
 	# Acumula modificadores das pílulas consumidas

@@ -15,9 +15,12 @@ var _audio_pegar: AudioStreamPlayer3D
 func _ready() -> void:
 	prompt_interacao = "Pegar machado"
 	exigir_lanterna_a_noite = false
+	add_to_group("machado_paiol")
 
 	if resetar_todo_dia:
-		add_to_group("tarefas")
+		var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+		if dia == 1:
+			add_to_group("tarefas")
 		if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
 			GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
 
@@ -25,7 +28,10 @@ func _ready() -> void:
 func interagir(jogador: Node3D = null) -> void:
 	if not pode_interagir():
 		return
-	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
+	var gerente := GameManager.instance
+	var dia := gerente.dia_atual if gerente != null else 1
+	var id_perm := id_tarefa if dia == 1 else "cortar_lenha"
+	if gerente != null and not gerente.verificar_permissao_tarefa(id_perm, true):
 		return
 
 	var player := _resolver_player(jogador)
@@ -39,9 +45,14 @@ func interagir(jogador: Node3D = null) -> void:
 	_tocar_som_pegar()
 
 	print("Machado equipado.")
-	if GameManager.instance != null:
-		GameManager.instance.concluir_tarefa(id_tarefa)
-		GameManager.instance.status_temporario.emit("Machado equipado.")
+	if gerente != null:
+		if dia == 1:
+			gerente.concluir_tarefa(id_tarefa)
+		else:
+			gerente.mostrar_pensamento("Estranho... a lâmina está suja de terra escura, mas eu limpei antes de guardar.", 4.4)
+			gerente.atualizar_alvo_raio_localizador()
+			gerente.atualizar_hud()
+		gerente.status_temporario.emit("Machado equipado.")
 	elif player != null and player.has_method("mostrar_aviso"):
 		player.mostrar_aviso("Machado equipado.")
 
@@ -49,10 +60,19 @@ func interagir(jogador: Node3D = null) -> void:
 
 
 func resetar_tarefa() -> void:
-	concluida = false
-	interacao_ativa = true
-	visible = true
-	_definir_colisao(true)
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	if resetar_todo_dia:
+		if dia == 1:
+			if not is_in_group("tarefas"):
+				add_to_group("tarefas")
+		else:
+			if is_in_group("tarefas"):
+				remove_from_group("tarefas")
+	var disponivel := dia <= 2
+	concluida = not disponivel
+	interacao_ativa = disponivel
+	visible = disponivel
+	_definir_colisao(disponivel)
 	var player := _resolver_player(null)
 	if player != null and player.has_method("desequipar_machado"):
 		player.desequipar_machado()

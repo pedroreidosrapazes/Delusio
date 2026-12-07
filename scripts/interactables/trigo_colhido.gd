@@ -51,9 +51,7 @@ func interagir(jogador: Node3D = null) -> void:
 	if GameManager.instance != null:
 		if GameManager.instance.dia_atual < 2:
 			return
-		if not GameManager.instance.verificar_permissao_tarefa(id_tarefa, false):
-			GameManager.instance.mostrar_pensamento("Melhor seguir a ordem das tarefas.", 3.0)
-			GameManager.instance.status_temporario.emit("Melhor seguir a ordem das tarefas.")
+		if not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
 			return
 
 	var ja_com_trigo := jogador_com_trigo or (GameManager.instance != null and GameManager.instance.jogador_com_trigo)
@@ -75,6 +73,8 @@ func interagir(jogador: Node3D = null) -> void:
 	_tocar_som_pegar()
 
 	var msg_pensamento := "Peguei o trigo colhido ontem. Agora preciso levar até o comedouro dos animais no celeiro."
+	if GameManager.instance != null and GameManager.instance.dia_atual == 3:
+		msg_pensamento = "Sobrou só um pouco de ração no paiol... Vou ver como estão os animais no celeiro."
 	if GameManager.instance != null:
 		GameManager.instance.mostrar_pensamento(msg_pensamento, 4.0)
 		GameManager.instance.status_temporario.emit("Abasteça o comedouro dos animais no celeiro.")
@@ -101,6 +101,14 @@ func _ao_iniciar_novo_dia(dia: int) -> void:
 func _atualizar_disponibilidade_por_dia(dia: int) -> void:
 	jogador_com_trigo = false
 	concluida = false
+	if dia == 3:
+		id_tarefa = "alimentar_animais_dia3"
+		nome_exibicao = "Verificar e alimentar os animais no celeiro"
+		prompt_interacao = "Pegar Restante de Ração"
+	else:
+		id_tarefa = "abastecer_comedouro"
+		nome_exibicao = "Abastecer o comedouro com o trigo colhido"
+		prompt_interacao = "Pegar Trigo Colhido"
 	var disponivel := dia >= 2
 	if disponivel:
 		if not is_in_group("tarefas"):

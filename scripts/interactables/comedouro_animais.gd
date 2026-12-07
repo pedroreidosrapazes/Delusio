@@ -9,6 +9,7 @@ const TEX_TRIGO := preload("res://assets/props/celeiro/tex_trigo_colhido_dread.p
 
 @export var tamanho: Vector3 = Vector3(1.15, 0.44, 0.48)
 @export var id_tarefa: String = "abastecer_comedouro"
+@export var nome_exibicao: String = "Abastecer o comedouro com o trigo colhido"
 
 @export_category("Áudio Opcional")
 @export var som_abastecer: AudioStream
@@ -44,8 +45,7 @@ func interagir(jogador: Node3D = null) -> void:
 		_exibir_pensamento("Ainda há feno seco para os animais hoje.", 2.8)
 		return
 
-	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, false):
-		_exibir_pensamento("Melhor seguir a ordem das tarefas.", 3.0)
+	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
 		return
 
 	var ja_abastecido := comedouro_abastecido or (GameManager.instance != null and GameManager.instance.comedouro_abastecido)
@@ -56,7 +56,8 @@ func interagir(jogador: Node3D = null) -> void:
 	var com_trigo := (GameManager.instance != null and GameManager.instance.jogador_com_trigo) or (trigo != null and trigo.jogador_com_trigo)
 
 	if not com_trigo:
-		_exibir_pensamento("O comedouro está vazio. Preciso pegar o trigo colhido ontem antes.", 3.6)
+		var msg_vazio := "O comedouro está vazio de novo... Preciso pegar o restante de ração no paiol." if dia == 3 else "O comedouro está vazio. Preciso pegar o trigo colhido ontem antes."
+		_exibir_pensamento(msg_vazio, 3.6)
 		return
 
 	# Etapa 2: Abastecer o comedouro
@@ -77,7 +78,8 @@ func interagir(jogador: Node3D = null) -> void:
 	_tocar_som_abastecer()
 	FabricaParticulasDelusio.disparar_burst_tarefa(get_parent() if get_parent() != null else self, &"graos", global_position)
 
-	_exibir_pensamento("Comedouro abastecido. Pelo menos os animais estão alimentados.", 3.8)
+	var msg_conclusao := "Os animais estão agitados hoje... como se tivessem medo de mim." if dia == 3 else "Comedouro abastecido. Pelo menos os animais estão alimentados."
+	_exibir_pensamento(msg_conclusao, 4.0)
 	if GameManager.instance != null:
 		GameManager.instance.concluir_tarefa(id_tarefa)
 	interagiu.emit(player)
@@ -95,7 +97,15 @@ func _ao_iniciar_novo_dia(dia: int) -> void:
 func _atualizar_estado_por_dia(dia: int) -> void:
 	comedouro_abastecido = false
 	interacao_ativa = true
-	# No Dia 1 mostra o feno seco normal; no Dia 2 começa vazio até o jogador abastecer
+	if dia == 3:
+		id_tarefa = "alimentar_animais_dia3"
+		nome_exibicao = "Verificar e alimentar os animais no celeiro"
+		prompt_interacao = "Verificar e Abastecer Comedouro"
+	else:
+		id_tarefa = "abastecer_comedouro"
+		nome_exibicao = "Abastecer o comedouro com o trigo colhido"
+		prompt_interacao = "Abastecer Comedouro"
+	# No Dia 1 mostra o feno seco normal; nos Dias 2 e 3 começa vazio até o jogador abastecer
 	_definir_racao_visivel(dia < 2)
 
 

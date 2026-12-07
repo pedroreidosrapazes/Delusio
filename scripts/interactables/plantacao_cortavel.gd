@@ -114,6 +114,7 @@ func _ready() -> void:
 
 	if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
 		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
+	resetar_tarefa()
 
 
 func _garantir_material() -> void:
@@ -472,6 +473,8 @@ func _construir_malha_canteiro(largura: float, comprimento: float) -> ArrayMesh:
 
 
 func tem_tufo_no_alcance(posicao_mundo: Vector3, raio: float = 2.0) -> bool:
+	if not Engine.is_editor_hint() and GameManager.instance != null and GameManager.instance.dia_atual != 1:
+		return false
 	if _posicoes_locais.is_empty():
 		return false
 	var raio_efetivo := maxf(0.1, raio)
@@ -487,6 +490,8 @@ func tem_tufo_no_alcance(posicao_mundo: Vector3, raio: float = 2.0) -> bool:
 
 
 func cortar_na_area(posicao_mundo: Vector3, raio: float = 1.8) -> int:
+	if not Engine.is_editor_hint() and GameManager.instance != null and GameManager.instance.dia_atual != 1:
+		return 0
 	if multimesh == null or _transforms_iniciais.is_empty():
 		return 0
 
@@ -568,17 +573,32 @@ func _notificar_game_manager() -> void:
 
 
 func resetar_tarefa() -> void:
-	concluida = false
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	var ativa_dia_1 := dia == 1
+	if ativa_dia_1:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+		if not is_in_group("plantacoes_cortaveis"):
+			add_to_group("plantacoes_cortaveis")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+		if is_in_group("plantacoes_cortaveis"):
+			remove_from_group("plantacoes_cortaveis")
+	concluida = not ativa_dia_1
 	tufos_cortados = 0
 	nome_exibicao = NOME_EXIBICAO_PADRAO
 	tufos_para_concluir = obter_meta_corte()
 	if multimesh == null:
 		return
 	for i in range(_transforms_iniciais.size()):
-		_cortados[i] = false
-		if i < _transforms_atuais.size():
-			_transforms_atuais[i] = _transforms_iniciais[i]
-		multimesh.set_instance_transform(i, _transforms_iniciais[i])
+		if ativa_dia_1:
+			_cortados[i] = false
+			if i < _transforms_atuais.size():
+				_transforms_atuais[i] = _transforms_iniciais[i]
+			multimesh.set_instance_transform(i, _transforms_iniciais[i])
+		else:
+			_ocultar_tufo(i)
 
 
 func _ao_iniciar_novo_dia(_dia: int) -> void:

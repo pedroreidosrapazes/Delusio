@@ -267,6 +267,7 @@ func atualizar_lista() -> void:
 		return
 
 	for filho in _lista_container.get_children():
+		_lista_container.remove_child(filho)
 		filho.queue_free()
 
 	var gerente := GameManager.instance
@@ -306,19 +307,20 @@ func atualizar_lista() -> void:
 				bool(item.get("bloqueada", false))
 			)
 
-	_adicionar_secao_observacoes(gerente)
-
 	if totais > 0 and concluidas >= totais:
 		if gerente != null and gerente.exigir_conclusao_vigilia_para_dormir and gerente.modo_noturno == GameManager.ModoNoturno.VIGILIA_DOMESTICA and not gerente.vigilia_concluida:
-			_label_rodape.text = "» Vigília (%ds): janela, fusível ou rastros." % int(ceilf(gerente.tempo_vigilia_restante))
+			_label_rodape.text = "» Vigília (%ds): observe a janela ou os fusíveis." % int(ceilf(gerente.tempo_vigilia_restante))
 			_label_rodape.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_AMBAR)
 		else:
 			_label_rodape.text = "» Tudo pronto! Volte e durma na cama."
 			_label_rodape.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_ERVA)
 	else:
-		var nome_ativa: String = gerente.obter_nome_tarefa_atual() if (gerente != null and gerente.has_method("obter_nome_tarefa_atual")) else ""
+		var ordem_livre: bool = gerente != null and gerente.has_method("tarefas_em_ordem_livre") and gerente.tarefas_em_ordem_livre()
+		var nome_ativa: String = "" if ordem_livre else (gerente.obter_nome_tarefa_atual() if (gerente != null and gerente.has_method("obter_nome_tarefa_atual")) else "")
 		var restantes: int = maxi(0, totais - concluidas)
-		if not nome_ativa.is_empty():
+		if ordem_livre:
+			_label_rodape.text = "Ordem livre • Pendentes: %d de %d  |  [X] Ocultar" % [restantes, totais]
+		elif not nome_ativa.is_empty():
 			_label_rodape.text = "Atual (%d/%d): %s" % [mini(concluidas + 1, totais), totais, nome_ativa]
 		else:
 			_label_rodape.text = "Pendentes: %d de %d  |  [X] Ocultar" % [restantes, totais]
@@ -401,87 +403,4 @@ func _adicionar_linha_tarefa(nome: String, concluida: bool, ativa: bool = false,
 	else:
 		rotulo.add_theme_color_override("default_color", TemaSurvivalHorror.COR_PAPEL_TINTA)
 		rotulo.text = nome
-	linha.add_child(rotulo)
-
-
-func _ao_misterio_atualizado() -> void:
-	if _aberta:
-		atualizar_lista()
-
-
-func _adicionar_secao_observacoes(gerente: GameManager) -> void:
-	if gerente == null or not ("gerenciador_misterio" in gerente) or gerente.gerenciador_misterio == null:
-		return
-	var gm := gerente.gerenciador_misterio
-	if not gm.misterio_atualizado.is_connected(_ao_misterio_atualizado):
-		gm.misterio_atualizado.connect(_ao_misterio_atualizado)
-
-	var sep := HSeparator.new()
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TemaSurvivalHorror.aplicar_estilo_separador_papel(sep)
-	_lista_container.add_child(sep)
-
-	var cab := Label.new()
-	cab.text = "OBSERVAÇÕES (%d/%d) • %s" % [
-		gm.pistas_descobertas.size(),
-		gm.obter_total_pistas_catalogo(),
-		gm.obter_rotulo_lucidez()
-	]
-	cab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cab.add_theme_font_size_override("font_size", 11)
-	cab.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_AMBAR)
-	_lista_container.add_child(cab)
-
-	if gm.anomalias_do_dia.is_empty():
-		var vazio := Label.new()
-		vazio.text = "Nenhum sinal anotado hoje."
-		vazio.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vazio.add_theme_font_size_override("font_size", 11)
-		vazio.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
-		_lista_container.add_child(vazio)
-		return
-
-	for item in gm.anomalias_do_dia:
-		var investigada := bool(item.get("investigada", false))
-		var avistada := bool(item.get("avistada_janela", false))
-		var titulo_item := str(item.get("titulo", "Sinal"))
-		var setor_item := str(item.get("setor", "pátio"))
-		var texto_obs := "Algo fora do lugar lá fora"
-		var prefixo := "[ · ]"
-		var cor_pref := TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE
-		if investigada:
-			prefixo = "[ ✓ ]"
-			texto_obs = titulo_item
-			cor_pref = TemaSurvivalHorror.COR_PAPEL_ERVA
-		elif avistada:
-			prefixo = "[ ? ]"
-			texto_obs = "Sinal perto de %s" % setor_item
-			cor_pref = TemaSurvivalHorror.COR_PAPEL_AMBAR
-		_adicionar_linha_observacao(prefixo, texto_obs, cor_pref, investigada)
-
-
-func _adicionar_linha_observacao(prefixo: String, texto: String, cor_pref: Color, concluida: bool) -> void:
-	var linha := HBoxContainer.new()
-	linha.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	linha.add_theme_constant_override("separation", 6)
-	_lista_container.add_child(linha)
-
-	var marcador := Label.new()
-	marcador.text = prefixo
-	marcador.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	marcador.add_theme_font_size_override("font_size", 11)
-	marcador.add_theme_color_override("font_color", cor_pref)
-	linha.add_child(marcador)
-
-	var rotulo := Label.new()
-	rotulo.text = texto
-	rotulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rotulo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rotulo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rotulo.add_theme_font_size_override("font_size", 11)
-	rotulo.add_theme_color_override(
-		"font_color",
-		TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE if concluida else TemaSurvivalHorror.COR_PAPEL_TINTA
-	)
 	linha.add_child(rotulo)

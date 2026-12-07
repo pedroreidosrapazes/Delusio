@@ -71,8 +71,8 @@ const ANOMALIA_MADRUGADA: Dictionary = {
 	"setor": "varanda da casa",
 	"ancora": "porta_entrada",
 	"offset": Vector3(0.0, 0.0, 1.8),
-	"descricao": "Marcas de barro úmido partem do lado de dentro da porta e seguem pelo pátio.",
-	"pensamento": "Ninguém forçou a tranca... Essas pegadas têm o mesmo tamanho das minhas botas."
+	"descricao": "Marcas de barro úmido próximas à soleira da porta desaparecem na direção da cerca.",
+	"pensamento": "Marcas de barro perto da entrada... mas a fechadura continua intacta. Só pode ter sido algum animal."
 }
 
 var lucidez_atual: float = 0.5
@@ -87,7 +87,7 @@ func _exit_tree() -> void:
 
 
 func obter_total_pistas_catalogo() -> int:
-	return CATALOGO_ANOMALIAS.size() + 1
+	return 0
 
 
 func atualizar_lucidez_por_medicamentos(gerenciador_med: GerenciadorMedicamentos) -> float:
@@ -125,21 +125,14 @@ func limpar_anomalias_do_dia() -> void:
 
 
 func preparar_ciclo_dia(dia: int) -> void:
+	# Mecânica de examinar rastros/anomalias físicas removida para não interceptar o RayCast3D nem gerar pistas no caderno.
 	limpar_anomalias_do_dia()
 	ultimo_dia_preparado = dia
-
-	var candidatas: Array[Dictionary] = _selecionar_anomalias_para_dia(dia, 2)
-	for spec in candidatas:
-		_instanciar_anomalia(spec)
-
 	misterio_atualizado.emit()
 
 
 func preparar_anomalia_madrugada() -> void:
-	for item in anomalias_do_dia:
-		if item.get("id", &"") == ANOMALIA_MADRUGADA["id"]:
-			return
-	_instanciar_anomalia(ANOMALIA_MADRUGADA)
+	limpar_anomalias_do_dia()
 	misterio_atualizado.emit()
 
 

@@ -31,6 +31,7 @@ const IDS_SFX: Array[StringName] = [
 	&"tarefa_bomba",
 	&"tarefa_cocho",
 	&"tarefa_janela",
+	&"tarefa_armadilha",
 	&"fita_silver_tape",
 	&"vazamento_agua_loop",
 	&"item_coletar",
@@ -55,6 +56,10 @@ const IDS_SFX: Array[StringName] = [
 	&"evento_porta_janela",
 	&"evento_madeira_celeiro",
 	&"evento_galhos_atras",
+	&"monstro_grito_distorcido",
+	&"monstro_arrastar_ferro",
+	&"monstro_batida_porta",
+	&"monstro_respiracao_gutural",
 	# UI e Loop Endless
 	&"ui_hover",
 	&"ui_click",
@@ -195,6 +200,8 @@ static func _especificacao_sfx(id: StringName) -> Dictionary:
 			return {"dur": 0.35, "f0": 240.0, "f1": 140.0, "tom": 0.18, "ruido": 0.82, "lp": 0.30, "mod_freq": 15.0, "atk": 0.015, "dec": 7.5, "ganho": 0.30}
 		&"tarefa_janela":
 			return {"dur": 0.38, "f0": 480.0, "f1": 165.0, "harm": 1.6, "tom": 0.52, "ruido": 0.48, "lp": 0.56, "atk": 0.003, "dec": 18.0, "pulso2": 0.16, "f2": 430.0, "ganho": 0.40}
+		&"tarefa_armadilha":
+			return {"dur": 0.42, "f0": 680.0, "f1": 290.0, "harm": 2.4, "tom": 0.64, "ruido": 0.36, "lp": 0.62, "atk": 0.002, "dec": 16.0, "pulso2": 0.22, "f2": 920.0, "ganho": 0.42}
 		&"fita_silver_tape":
 			return {"dur": 0.32, "f0": 1400.0, "f1": 900.0, "tom": 0.12, "ruido": 0.88, "lp": 0.72, "mod_freq": 22.0, "atk": 0.01, "dec": 8.5, "ganho": 0.30}
 		&"vazamento_agua_loop":
@@ -241,6 +248,14 @@ static func _especificacao_sfx(id: StringName) -> Dictionary:
 			return {"dur": 0.44, "f0": 150.0, "f1": 98.0, "harm": 1.72, "tom": 0.62, "ruido": 0.38, "lp": 0.22, "mod_freq": 13.0, "atk": 0.02, "dec": 6.0, "ganho": 0.36}
 		&"evento_galhos_atras":
 			return {"dur": 0.34, "f0": 880.0, "f1": 420.0, "tom": 0.22, "ruido": 0.78, "lp": 0.52, "atk": 0.004, "dec": 13.0, "pulso2": 0.13, "f2": 720.0, "ganho": 0.38}
+		&"monstro_grito_distorcido":
+			return {"dur": 1.05, "f0": 210.0, "f1": 620.0, "harm": 1.37, "tom": 0.68, "ruido": 0.32, "lp": 0.58, "mod_freq": 29.0, "atk": 0.018, "dec": 2.4, "pulso2": 0.46, "f2": 155.0, "ganho": 0.50}
+		&"monstro_arrastar_ferro":
+			return {"dur": 0.72, "f0": 520.0, "f1": 310.0, "harm": 2.45, "tom": 0.44, "ruido": 0.56, "lp": 0.62, "mod_freq": 19.0, "atk": 0.012, "dec": 3.5, "ganho": 0.42}
+		&"monstro_batida_porta":
+			return {"dur": 0.36, "f0": 82.0, "f1": 34.0, "harm": 1.4, "tom": 0.72, "ruido": 0.28, "lp": 0.18, "atk": 0.002, "dec": 9.5, "pulso2": 0.14, "f2": 64.0, "ganho": 0.56}
+		&"monstro_respiracao_gutural":
+			return {"dur": 0.85, "f0": 92.0, "f1": 68.0, "harm": 1.18, "tom": 0.28, "ruido": 0.72, "lp": 0.24, "mod_freq": 4.2, "atk": 0.08, "dec": 2.6, "ganho": 0.36}
 		&"ui_hover":
 			return {"dur": 0.045, "f0": 720.0, "f1": 840.0, "tom": 0.85, "ruido": 0.15, "lp": 0.65, "atk": 0.002, "dec": 70.0, "ganho": 0.22}
 		&"ui_click":

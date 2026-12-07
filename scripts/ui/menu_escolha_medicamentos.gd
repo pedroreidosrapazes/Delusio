@@ -559,6 +559,18 @@ func abrir(vidros: Dictionary = {}) -> void:
 	else:
 		vidros_atuais = vidros.duplicate(true)
 
+	# No Modo História, o Comprimido Preto Selado (med_4_oval) permanece bloqueado para preservar a narrativa.
+	if gerenciador != null and gerenciador.has_method("_eh_modo_historia_ativo") and gerenciador._eh_modo_historia_ativo():
+		var padrao := gerenciador.obter_loot_table_padrao()
+		if not padrao.is_empty():
+			for lado in ["esquerda", "direita"]:
+				var lista: Array = vidros_atuais.get(lado, [])
+				for i in range(lista.size()):
+					var id_p: StringName = StringName(lista[i])
+					if gerenciador.CATALOGO.has(id_p) and bool(gerenciador.CATALOGO[id_p].get("raro", false)):
+						lista[i] = padrao[randi() % padrao.size()]
+				vidros_atuais[lado] = lista
+
 	if pivo_esq != null:
 		pivo_esq.rotation = Vector3.ZERO
 	if pivo_dir != null:

@@ -7,6 +7,7 @@ extends Interactable
 signal lareira_acesa_alterada(acesa: bool)
 
 @export_category("Configurações da Lareira")
+@export var id_tarefa: String = "acender_lareira"
 @export var nome_exibicao: String = "Acender lareira"
 @export var som_fogo: AudioStream
 
@@ -15,6 +16,7 @@ signal lareira_acesa_alterada(acesa: bool)
 @export var cor_fogo: Color = Color("#ff8833")
 
 var lareira_acesa: bool = false
+var _brasa_fraca: bool = false
 
 var _tempo_fogo: float = 0.0
 var _escala_base_chamas: Vector3 = Vector3.ONE
@@ -35,6 +37,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	add_to_group("lareiras")
+	_atualizar_grupo_por_dia(GameManager.instance.dia_atual if GameManager.instance != null else 1)
 	_resolver_referencias()
 	_configurar_particulas_e_audio()
 	_aplicar_estado_fogo(false)
@@ -56,7 +59,10 @@ func _process(delta: float) -> void:
 	_tempo_fogo += delta
 	if _luz_fogo != null and is_instance_valid(_luz_fogo):
 		var flicker := sin(_tempo_fogo * 7.3) * 0.18 + sin(_tempo_fogo * 17.9) * 0.09
-		_luz_fogo.light_energy = clampf(energia_base_fogo + flicker, 0.8, 3.2)
+		if _brasa_fraca:
+			_luz_fogo.light_energy = clampf(0.32 + flicker * 0.25, 0.16, 0.50)
+		else:
+			_luz_fogo.light_energy = clampf(energia_base_fogo + flicker, 0.8, 3.2)
 
 	if _chamas_quads != null and is_instance_valid(_chamas_quads):
 		var pulse_xz := 1.0 + sin(_tempo_fogo * 11.2) * 0.05
@@ -73,6 +79,8 @@ func interagir(jogador: Node3D = null) -> void:
 		return
 
 	var gerente := GameManager.instance
+	if gerente != null and gerente.dia_atual >= 2 and not gerente.precisa_aquecer and not gerente.verificar_permissao_tarefa(id_tarefa, true):
+		return
 	var tem_lenha := gerente.jogador_com_lenha if gerente != null else false
 	var livre_debug := gerente != null and gerente.has_method("esta_interacao_livre_debug") and gerente.esta_interacao_livre_debug()
 	if not tem_lenha and not livre_debug:
@@ -183,8 +191,52 @@ func _aplicar_estado_fogo(esta_acesa: bool) -> void:
 	set_process(esta_acesa)
 
 
-func _ao_iniciar_novo_dia(_dia: int) -> void:
+func definir_modo_brasa_fraca(ativo: bool) -> void:
+	_brasa_fraca = ativo
+	if not lareira_acesa:
+		return
+	if _chamas_quads != null:
+		_chamas_quads.visible = not ativo
+	if _lenha_acesa != null:
+		_lenha_acesa.visible = true
+	if _particulas_fagulhas != null:
+		_particulas_fagulhas.emitting = not ativo
+	if _particulas_fumaca != null:
+		_particulas_fumaca.emitting = true
+	if _luz_fogo != null:
+		_luz_fogo.visible = true
+		_luz_fogo.light_energy = 0.32 if ativo else energia_base_fogo
+	if _audio_fogo_loop != null:
+		_audio_fogo_loop.volume_db = -17.0 if ativo else -7.0
+
+
+func obter_alvo_raio_localizador() -> Node3D:
+	var gerente := GameManager.instance
+	if gerente != null and not lareira_acesa and not gerente.jogador_com_lenha and get_tree() != null:
+		var pilha := get_tree().get_first_node_in_group("pilhas_lenha") as Node3D
+		if pilha != null:
+			return pilha
+	return self
+
+
+func resetar_tarefa() -> void:
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	_ao_iniciar_novo_dia(dia)
+
+
+func _atualizar_grupo_por_dia(dia: int) -> void:
+	if dia == 2:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+
+
+func _ao_iniciar_novo_dia(dia: int) -> void:
+	_atualizar_grupo_por_dia(dia)
 	lareira_acesa = false
+	_brasa_fraca = false
 	interacao_ativa = true
 	_tempo_fogo = 0.0
 	_aplicar_estado_fogo(false)

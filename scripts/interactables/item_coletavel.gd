@@ -29,6 +29,7 @@ func _ready() -> void:
 		add_child(_particulas_brilho)
 	_conectar_gerente_dia()
 	call_deferred("_conectar_gerente_dia")
+	_ao_iniciar_novo_dia(GameManager.instance.dia_atual if GameManager.instance != null else 1)
 
 
 func _conectar_gerente_dia() -> void:
@@ -36,8 +37,19 @@ func _conectar_gerente_dia() -> void:
 		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
 
 
-func _ao_iniciar_novo_dia(_novo_dia: int) -> void:
-	if not reaparecer_novo_dia:
+func _ao_iniciar_novo_dia(novo_dia: int) -> void:
+	var exclusivo_dia_1 := id_item in [&"silver_tape", &"tabuas_cerca"]
+	if exclusivo_dia_1 and novo_dia != 1:
+		_coletado_no_dia = true
+		interacao_ativa = false
+		visible = false
+		for child in find_children("*", "CollisionShape3D", true, false):
+			if child is CollisionShape3D:
+				(child as CollisionShape3D).disabled = true
+		if _particulas_brilho != null:
+			_particulas_brilho.emitting = false
+		return
+	if not reaparecer_novo_dia and not exclusivo_dia_1:
 		return
 	_coletado_no_dia = false
 	interacao_ativa = true
@@ -64,6 +76,8 @@ func _finalizar_estado_coleta() -> void:
 
 
 func _executar_interacao(jogador: Node3D) -> void:
+	if (id_item in [&"silver_tape", &"tabuas_cerca"]) and GameManager.instance != null and GameManager.instance.dia_atual != 1:
+		return
 	if not pode_interagir() or _coletado_no_dia:
 		return
 

@@ -69,13 +69,18 @@ func _executar_interacao(_jogador: Node3D) -> void:
 
 	if GameManager.instance != null:
 		GameManager.instance.registrar_coleta_lenha_lareira()
+		GameManager.instance.atualizar_alvo_raio_localizador()
 
 	lenha_coletada.emit()
 
 
 func _precisa_aquecer() -> bool:
 	if GameManager.instance != null:
-		return GameManager.instance.precisa_aquecer
+		if GameManager.instance.precisa_aquecer:
+			return true
+		if GameManager.instance.dia_atual >= 2 and GameManager.instance._tarefas_liberadas and GameManager.instance._fila_tarefas_ativa.has("acender_lareira") and not GameManager.instance.esta_tarefa_concluida("acender_lareira"):
+			return true
+		return GameManager.instance.obter_id_tarefa_atual() == "acender_lareira"
 	return precisa_aquecer_local
 
 

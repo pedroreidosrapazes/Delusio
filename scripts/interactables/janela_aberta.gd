@@ -45,8 +45,7 @@ func interagir(jogador: Node3D = null) -> void:
 	if dia < 2:
 		return
 
-	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, false):
-		_exibir_pensamento("Melhor seguir a ordem das tarefas.", 3.0)
+	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
 		return
 
 	var ja_fechada := janela_fechada or (GameManager.instance != null and GameManager.instance.janela_fechada)
@@ -78,7 +77,7 @@ func interagir(jogador: Node3D = null) -> void:
 	_definir_tabuas_instaladas(true)
 	_tocar_som_martelar()
 
-	_exibir_pensamento("Pronto, a janela está fechada. Pelo menos ninguém entra por aqui agora.", 4.0)
+	_exibir_pensamento("As lascas de madeira estão caídas do lado de dentro... como se algo tivesse forçado a saída.", 4.5)
 	if GameManager.instance != null:
 		GameManager.instance.concluir_tarefa(id_tarefa)
 	interagiu.emit(player)
@@ -94,8 +93,15 @@ func _ao_iniciar_novo_dia(dia: int) -> void:
 
 
 func _atualizar_estado_por_dia(dia: int) -> void:
+	if dia >= 3:
+		# A janela já foi pregada com tábuas no Dia 2; permanece fechada e fora das tarefas do Dia 3.
+		janela_fechada = true
+		interacao_ativa = false
+		_definir_colisao_interacao(false)
+		_definir_tabuas_instaladas(true)
+		return
 	janela_fechada = false
-	var ativo_no_dia := dia >= 2
+	var ativo_no_dia := dia == 2
 	interacao_ativa = ativo_no_dia
 	_definir_colisao_interacao(ativo_no_dia)
 	_definir_tabuas_instaladas(false)

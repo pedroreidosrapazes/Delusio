@@ -55,20 +55,19 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 		"dia": 2,
 		"pausa_entre_frases": 1.6,
 		"frases": [
-			"[RÁDIO]: Bom dia, ouvintes da Rádio Vale Verde... aqui quem fala é a equipe do turno da manhã.",
-			"[RÁDIO]: Informamos que a feira de grãos deste sábado foi adiada por tempo indeterminado.",
-			"[RÁDIO]: As buscas no setor norte continuam sem pistas da moradora desaparecida.",
-			"[RÁDIO]: Evitem circular próximos às cercas e celeiros após o entardecer e mantenham as portas trancadas."
+			"[RÁDIO]: Atenção moradores da zona rural. As autoridades confirmaram novos relatos de algo rondando as fazendas durante a madrugada.",
+			"[RÁDIO]: Testemunhas descrevem uma figura alta nos limites das propriedades. Ninguém sabe se é um invasor ou algo pior.",
+			"[RÁDIO]: Recomendamos reforçar janelas, preparar defesas no quintal e manter a casa aquecida e trancada após o pôr do sol."
 		]
 	},
 	{
 		"dia": 3,
 		"pausa_entre_frases": 1.7,
 		"frases": [
-			"[RÁDIO]: ...estática... Rádio Vale Verde em boletim de emergência.",
-			"[RÁDIO]: As linhas de comunicação com o setor norte foram interrompidas durante a madrugada.",
-			"[RÁDIO]: Moradores relataram vultos imóveis observando as janelas das propriedades rurais.",
-			"[RÁDIO]: Não aponte a lanterna diretamente para fora se notar movimento na escuridão."
+			"[RÁDIO]: ...estática... Rádio Vale Verde em boletim urgente.",
+			"[RÁDIO]: A perícia esteve nos limites do setor norte esta manhã. Não há sinais de nenhum invasor vindo de fora.",
+			"[RÁDIO]: As pegadas encontradas na terra pertencem a botas comuns de trabalho rural... saindo e voltando para a mesma propriedade.",
+			"[RÁDIO]: Moradores que vivem sozinhos devem manter a calma e evitar sair à noite. Fim do boletim."
 		]
 	},
 	{
@@ -85,10 +84,7 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 
 @export_category("Transmissão da Madrugada")
 @export var frases_madrugada: Array[String] = [
-	"...três horas da madrugada... [CHIADO] ...sinal instável na zona rural...",
-	"...a porta não deveria estar aberta. A tranca foi aberta por dentro...",
-	"...ninguém forçou a entrada... você saiu enquanto dormia...",
-	"...olhe para a porta. O que você fez lá fora?"
+	"...sinal instável... três horas da madrugada... moradores da zona rural devem verificar portas e janelas..."
 ]
 
 @export_category("Programação Musical do Dia")
@@ -136,6 +132,13 @@ var _filter_db_padrao: float = -24.0
 var _max_db_padrao: float = 3.0
 
 
+@export_category("Tarefa Dia 3 — Checagem Vespertina")
+@export var id_tarefa: String = "sintonizar_radio_tarde"
+@export var nome_exibicao: String = "Checar o rádio da sala antes de anoitecer"
+
+var _chiado_tarde_dia3_ativo: bool = false
+var _modo_fragmento_dia3: bool = false
+var concluida: bool = false
 var ultima_zona_estatica: String = ""
 
 func _init() -> void:
@@ -170,6 +173,10 @@ func inicializar_radio() -> void:
 	_garantir_audio_player()
 	_garantir_feedback_visual_radio()
 	_garantir_sons_jornal_fallback()
+	if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia_radio):
+		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia_radio)
+	var dia_init := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	_ao_iniciar_novo_dia_radio(dia_init)
 
 
 func _garantir_audio_player() -> void:
@@ -270,9 +277,9 @@ func _atualizar_feedback_visual_radio() -> void:
 	var em_transmissao := esta_transmitindo()
 	var em_musica := _modo_programacao_musical
 	if _luz_indicadora != null and is_instance_valid(_luz_indicadora):
-		_luz_indicadora.visible = em_transmissao or em_musica
+		_luz_indicadora.visible = em_transmissao or em_musica or _chiado_tarde_dia3_ativo
 	if _particulas_som != null and is_instance_valid(_particulas_som):
-		_particulas_som.emitting = em_musica and is_inside_tree()
+		_particulas_som.emitting = (em_musica or _chiado_tarde_dia3_ativo) and is_inside_tree()
 
 
 func _ao_audio_player_finalizado() -> void:
@@ -523,7 +530,88 @@ func tocar_estatica_direcional(zona: String) -> void:
 	estatica_direcional_tocada.emit(zona)
 	print("Rádio: Estática direcional indicando atividade perto de ", zona)
 
+func _ao_iniciar_novo_dia_radio(dia: int) -> void:
+	_chiado_tarde_dia3_ativo = false
+	_modo_fragmento_dia3 = false
+	concluida = false
+	if dia == 3:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+	_atualizar_feedback_visual_radio()
+
+
+func iniciar_chiado_tarde_dia3() -> void:
+	inicializar_radio()
+	if _chiado_tarde_dia3_ativo or concluida:
+		return
+	_encerrar_musica_programacao_imediato(false)
+	_interromper_transmissao_interna(false)
+	_restaurar_configuracao_audio_padrao()
+
+	_chiado_tarde_dia3_ativo = true
+	bloquear_desligamento_manual = false
+	interacao_ativa = true
+	prompt_interacao = "Checar Rádio"
+	if audio_player != null:
+		var stream_est := BancoAudioDelusio.obter_sfx(&"radio_estatica")
+		if stream_est != null:
+			_habilitar_loop_stream(stream_est)
+			audio_player.stream = stream_est
+			audio_player.volume_db = _volume_base_db + 1.5
+			audio_player.pitch_scale = 0.92
+			audio_player.play()
+	_atualizar_feedback_visual_radio()
+
+
+func _executar_fragmento_tarde_dia3() -> void:
+	_chiado_tarde_dia3_ativo = false
+	if audio_player != null:
+		audio_player.stop()
+		_restaurar_configuracao_audio_padrao()
+
+	if is_inside_tree():
+		BancoAudioDelusio.tocar_3d(self, &"radio_estatica", global_position, -1.0, 20.0)
+
+	_modo_fragmento_dia3 = true
+	_modo_madrugada = false
+	_fila_frases = ["...ninguém entrou na fazenda... você nunca saiu de casa..."]
+	_pausa_atual = 0.9
+	_indice_frase = 0
+	bloquear_desligamento_manual = true
+	interacao_ativa = true
+	prompt_interacao = "Desligar Rádio"
+	transmissao_iniciada.emit(3)
+	_atualizar_proximidade_ouvinte(true)
+	_iniciar_frase_atual()
+	_atualizar_feedback_visual_radio()
+
+	if DisplayServer.get_name() == "headless":
+		_concluir_fragmento_tarde_dia3()
+
+
+func _concluir_fragmento_tarde_dia3() -> void:
+	_modo_fragmento_dia3 = false
+	bloquear_desligamento_manual = false
+	concluida = true
+	_interromper_transmissao_interna(false)
+	prompt_interacao = "Sintonizar Rádio"
+	_atualizar_feedback_visual_radio()
+	if GameManager.instance != null:
+		GameManager.instance.radio_chiado_tarde_ativo = false
+		GameManager.instance.radio_tarde_checado = true
+		if DisplayServer.get_name() != "headless":
+			GameManager.instance.mostrar_pensamento("Esse rádio velho está pifando... Vou trancar tudo e ir dormir.", 4.5)
+		GameManager.instance.concluir_tarefa("sintonizar_radio_tarde")
+
+
 func _executar_interacao(_jogador: Node3D) -> void:
+	if _chiado_tarde_dia3_ativo:
+		_executar_fragmento_tarde_dia3()
+		return
+
 	if _modo_programacao_musical:
 		parar_radio()
 		return
@@ -537,14 +625,12 @@ func _executar_interacao(_jogador: Node3D) -> void:
 		return
 
 	var gerente := GameManager.instance
-	if gerente != null and ("gerenciador_misterio" in gerente) and gerente.gerenciador_misterio != null:
-		var dica: Dictionary = gerente.gerenciador_misterio.obter_dica_radio_sinal()
-		if not dica.is_empty():
-			var setor := str(dica.get("setor", "pátio"))
-			tocar_estatica_direcional(setor)
-			if DisplayServer.get_name() != "headless":
-				gerente.mostrar_pensamento("Estática curta no rádio... o ruído parece vir perto de %s." % setor, 3.8)
-			return
+	if gerente != null and gerente.dia_atual == 3 and not gerente.esta_tarefa_concluida("sintonizar_radio_tarde") and not _chiado_tarde_dia3_ativo:
+		if is_inside_tree():
+			BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
+		if DisplayServer.get_name() != "headless":
+			gerente.mostrar_pensamento("Ainda preciso checar o terreno lá fora antes de entardecer.", 3.2)
+		return
 
 	if gerente != null and gerente.horario_atual < 2 and not gerente.evento_madrugada_ativo and _programacao_ja_iniciada_hoje:
 		if is_inside_tree():
@@ -684,6 +770,9 @@ func _entrar_em_pausa_frase() -> void:
 
 func _concluir_ciclo_boletim() -> void:
 	_parar_voz_suavemente()
+	if _modo_fragmento_dia3:
+		_concluir_fragmento_tarde_dia3()
+		return
 	if _modo_madrugada:
 		_modo_madrugada = false
 		transmissao_finalizada.emit()

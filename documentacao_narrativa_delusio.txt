@@ -1,0 +1,790 @@
+================================================================================
+DOCUMENTAÇÃO NARRATIVA E DE FLUXO — DELUSIO (GODOT 4.x)
+================================================================================
+Escopo: Extração integral e literal de todos os diálogos, transmissões de rádio,
+pensamentos internos, alertas de HUD, dicas tutoriais, documentos, estados do
+mundo e etapas de tarefas presentes nos scripts (.gd) e cenas (.tscn) atuais.
+
+Nota técnica sobre Modo História vs. Endless no código:
+- Menu Principal (`scripts/ui/main_menu.gd`):
+  * Debug Mode (`ModoJogo.ENDLESS` com `debug_auto_ativar_modo_livre`):
+    "Debug Mode: ande livremente pelo mapa, mude o horário e interaja com as mecânicas."
+  * Modo História (`ModoJogo.HISTORIA`):
+    "Modo História: viva a narrativa completa na fazenda, dia após dia, sem atalhos."
+- Após o Dia 2 e a Madrugada 2, o código avança para `dia_atual = 3` reutilizando a
+  lista `tarefas_dia_2` com os boletins de rádio dos Dias 3, 4 e rotação automática
+  para o Dia 5+, além do escalonamento de dificuldade noturna.
+
+
+================================================================================
+1. VISÃO GERAL DA ESTRUTURA ATUAL DO MODO HISTÓRIA
+================================================================================
+
+Fluxo cronológico completo implementado hoje:
+
+1. [PRÉ-JOGO] Menu Principal (`scenes/ui/main_menu.tscn` / `scripts/ui/main_menu.gd`)
+   -> Seleção de Modo História (`ModoJogo.HISTORIA`) -> carrega `scenes/levels/world.tscn`.
+
+2. [DIA 1 — MANHÃ / TUTORIAL] (`dia_atual == 1`, `horario_atual == 0`)
+   2.1. Tela Modal de Medicação Matinal (`MenuEscolhaMedicamentos`).
+   2.2. Despertar no quarto + Tutorial Interativo (`IntroDia1Controller`):
+        - Dica de movimentação (`[WASD]` / `[SHIFT]`).
+        - Portas trancadas até ouvir o Boletim Matinal do Rádio (Dia 1).
+        - Pensamento de liberação + Tutorial abrir/fechar Caderno (`[X]`).
+   2.3. Ciclo Diurno do Dia 1 (`exigir_ordem_tarefas = true`, 7 tarefas sequenciais):
+        `pegar_foice` -> `rocar_mato` -> `pegar_machado` -> `cortar_lenha` ->
+        `regar_horta` (4 sub-etapas) -> `consertar_cerca` -> `consertar_caixa_agua`.
+   2.4. Entardecer (`TARDE`, `horario_atual == 1`): desbloqueio da Lanterna (`[F]`).
+   2.5. Anoitecer (`NOITE`, `horario_atual == 2`): verificação de aquecimento (lareira)
+        e portas fechadas antes de dormir na cama (`Cama`).
+
+3. [PESADELO 1] (`scenes/levels/pesadelo.tscn` / `ControladorPesadeloDia1` / `MonstroPesadelo`)
+   - Acionado automaticamente ao dormir ao final do Dia 1 (`entrar_pesadelo = true`).
+   - Duração aproximada de 12s de tensão crescente + jumpscare ("atacar_garras") + corte preto.
+   - Retorna a `scenes/levels/world.tscn` chamando `GameManager.iniciar_evento_madrugada()`.
+
+4. [MADRUGADA 1] (`evento_madrugada_ativo == true`, `horario_atual == 2`)
+   - Jogador desperta de madrugada na cama com a porta de entrada misteriosamente aberta.
+   - Rádio toca transmissão de madrugada em loop com estática.
+   - Sequência narrativa de 4 pensamentos (corrente de ar -> porta aberta -> ausência de
+     arrombamento -> racionalização do vento) -> fechar portas -> voltar a dormir.
+   - Transição: `"Amanhecendo — Dia 2..."` -> inicia Dia 2.
+
+5. [DIA 2 — ORDEM LIVRE] (`dia_atual == 2`, `horario_atual == 0`)
+   5.1. Tela Modal de Medicação Matinal (`MenuEscolhaMedicamentos`).
+   5.2. Despertar com portas trancadas (`_aguardando_boletim_dia2 == true`) até ouvir o
+        Boletim Matinal do Rádio (Dia 2).
+   5.3. Desbloqueio simultâneo das 5 tarefas do Dia 2 em Ordem Livre (`tarefas_em_ordem_livre() == true`):
+        - `abastecer_comedouro` (Trigo do paiol -> Comedouro do celeiro)
+        - `construir_janela` (Tábuas do paiol -> Janela aberta da casa)
+        - `montar_armadilha_urso` (Armadilha do paiol -> Ponto no quintal)
+        - `cortar_lenha` (Machado do paiol -> Cepo de lenha: 4 toras)
+        - `acender_lareira` (Pilha de lenha no quintal -> Lareira na sala)
+        (Nota: todas as mecânicas de "examinar rastros / pegadas" foram removidas do ciclo.)
+   5.4. Entardecer (`TARDE`) / Anoitecer (`NOITE`): ao concluir as 5 tarefas, `RaioLocalizador`
+        desativa; verifica lareira acesa e portas fechadas -> dormir na cama aciona Madrugada 2.
+
+6. [MADRUGADA 2 — ATAQUE À ARMADILHA] (`ControladorMadrugadaDia2`, `evento_madrugada_dia2_ativo == true`)
+   - Disparo sonoro da armadilha de urso no quintal -> lareira reduzida a brasas -> portas
+     externas trancadas.
+   - Sequência de pânico: grito distante -> passos pesados e metal arrastado -> batida
+     violenta na porta -> alerta `"ESCONDA-SE. ELE ESTÁ AQUI."` -> vulto na janela ->
+     passos se afastam -> destranca portas -> `RaioLocalizador` aponta para o quintal.
+   - Inspeção final: jogador examina a armadilha arrebentada -> após 3.5s, avança para Dia 3.
+
+7. [DIA 3+ / CONTINUAÇÃO] (`dia_atual >= 3`)
+   - Repete a estrutura de despertar (medicação matinal), boletim de rádio específico do Dia 3
+     e Dia 4 (ou boletins rotativos a partir do Dia 5) e conjunto de tarefas de `tarefas_dia_2`.
+
+
+================================================================================
+2. PASSO A PASSO CRONOLÓGICO COMPLETO (POR DIA / EVENTO)
+================================================================================
+
+--------------------------------------------------------------------------------
+[BLOCO 0] MEDICAMENTOS MATINAIS (INÍCIO DE TODO NOVO DIA JOGÁVEL)
+--------------------------------------------------------------------------------
+Scripts: `scripts/ui/menu_escolha_medicamentos.gd`, `scripts/core/gerenciador_medicamentos.gd`,
+         `scripts/ui/hud.gd`
+
+- Gatilho de Início & Condições:
+  Disparado automaticamente no sinal `dia_iniciado` quando não está em `headless`,
+  nem em pesadelo, nem em madrugada, com `horario_atual == 0` e fora do Sandbox Debug.
+  O jogador deve escolher entre 2 vidros de Petri sorteados (ou tomar ambos no modo High Roller).
+
+- Textos Literais da Interface de Medicação:
+  * Título: `"Qual eu deveria tomar mesmo?"`
+  * Botões:
+    - `"Vidro Esquerdo"`
+    - `"Vidro Direito"`
+    - `"Ambos"`
+    - Subtítulo do botão Ambos: `"High Roller · Aumenta tolerância química"`
+  * Receita/rodapé: montada dinamicamente com tolerância química e traits ativos.
+  * Catálogo de 13 comprimidos/cápsulas (`CATALOGO`):
+    1. `med_1_oval`: `"Comprimido Oval Laranja"` — Buff: `"Velocidade de caminhada +"` / Debuff: `"Tensão noturna -"`
+    2. `med_1_oval_quebrado`: `"Comprimido Oval Partido"` — Buff: `"Velocidade de caminhada +"` / Debuff: `"Estabilidade no esconderijo --"`
+    3. `med_1_pilula`: `"Cápsula Bicolor Vermelha"` — Buff: `"Velocidade de caminhada ++"` / Debuff: `"Duração do dia --"`
+    4. `med_1_redondo`: `"Drágea Amarela"` — Buff: `"Fôlego de corrida +"` / Debuff: `"Alcance da lanterna -"`
+    5. `med_2_oval`: `"Comprimido Oval Azul Claro"` — Buff: `"Tempo nas tarefas +"` / Debuff: `"Velocidade de caminhada -"`
+    6. `med_2_oval_quebrado`: `"Comprimido Oval Azul Partido"` — Buff: `"Tempo nas tarefas +"` / Debuff: `"Calma ao errar tarefa --"`
+    7. `med_2_pilula`: `"Cápsula Bicolor Azul"` — Buff: `"Tempo nas tarefas ++"` / Debuff: `"Discrição da lanterna --"`
+    8. `med_2_redondo`: `"Drágea Azul Escura"` — Buff: `"Recuperação de erro nas tarefas +"` / Debuff: `"Visão periférica -"`
+    9. `med_3_oval`: `"Comprimido Oval Verde"` — Buff: `"Calma na escuridão +"` / Debuff: `"Agilidade nas tarefas -"`
+    10. `med_3_oval_quebrado`: `"Comprimido Oval Verde Partido"` — Buff: `"Calma na escuridão +"` / Debuff: `"Passos silenciosos --"`
+    11. `med_3_pilula`: `"Cápsula Bicolor Verde"` — Buff: `"Duração do dia ++"` / Debuff: `"Calma da Silhueta à noite --"`
+    12. `med_3_redondo`: `"Drágea Verde de Adrenalina"` — Buff: `"Sobrevive a uma captura +"` / Debuff: `"Tensão noturna --"`
+    13. `med_4_oval` (Rara): `"Comprimido Preto Selado"` — Buff: `"Tarefas do dia resolvidas +++"` / Debuff: `"Assombração noturna ---"`
+        (Efeito mecânico: `resolver_dia_imediato = true` — conclui todas as tarefas do dia e já inicia a noite).
+  * Catálogo de 4 Traits High-Roller (`TRAITS_CATALOGO`):
+    - `olhos_de_coruja`: `"Olhos de Coruja"` — `"Visão aguçada na penumbra + / Sensibilidade à luz da lanterna -"`
+    - `adrenalina_cronica`: `"Adrenalina Crônica"` — `"Velocidade em perigo ++ / Pânico sob perseguição --"`
+    - `dependencia_funcional`: `"Dependência Funcional"` — `"Foco químico com dose dupla ++ / Tremores e ansiedade na abstinência --"`
+    - `sorte_do_abismo`: `"Sorte do Abismo"` — `"Atração por substâncias raras ++ / Tensão existencial permanente -"`
+
+
+--------------------------------------------------------------------------------
+[BLOCO 1] DIA 1 — MANHÃ, INTRODUÇÃO INTERATIVA E TAREFAS DA FAZENDA
+--------------------------------------------------------------------------------
+Scripts principais: `GameManager.gd`, `IntroDia1Controller.gd`, `Radio.gd`, `PortaEntrada.gd`,
+`FoicePaiol.gd`, `PlantacaoCortavel.gd`, `MachadoPaiol.gd`, `CepoLenha.gd`, `PlantacaoRegar.gd`,
+`BaldePaiol.gd`, `PocoInterativo.gd`, `CercaQuebradaTarefa.gd`, `CaixaDaAguaTarefa.gd`,
+`PilhaLenha.gd`, `Lareira.gd`, `Cama.gd`.
+
+1.1. GATILHO DE INÍCIO & CONDIÇÕES INICIAIS (DIA 1):
+- `dia_atual = 1`, `horario_atual = 0` (`DIA`, relógio rural iniciando em `06:00` e correndo até
+  `18:00` sobre `duracao_dia_segundos = 360.0`s antes dos modificadores de pílula).
+- Iluminação: `ClimaAmbiente.EstadoDia.DIA` (0); luzes internas da casa em energia baixa (`0.25`).
+- Lanterna: desativada/bloqueada (`lanterna_desbloqueada = false`).
+- Portas da casa: todas inicializadas fechadas e **bloqueadas** (`bloqueada = true`, `deve_bloquear_portas_intro() == true`).
+- Monstros/ameaças noturnas: desativados (`_desativar_ameacas_e_eventos_noite()`).
+- Rádio: começa automaticamente ao fechar a tela de medicação (`radio.tocar_noticia(1)`).
+- Estado de Introdução (`IntroDia1Controller`):
+  * Etapa `AGUARDANDO_PILULAS` -> assim que a escolha das pílulas é aplicada, transita para `AGUARDANDO_RADIO`.
+  * `_tarefas_liberadas = false` até o final do tutorial (`Etapa.CONCLUIDA`).
+
+1.2. RÁDIO / ÁUDIO NARRATIVO DO DIA 1 (TEXTO LITERAL):
+- Transmissão automática (`transmissoes_dias` para `dia: 1`, `pausa_entre_frases: 1.4`s):
+  1. `"[RÁDIO]: Bom dia, ouvintes da Rádio Vale Verde."`
+  2. `"[RÁDIO]: A previsão para hoje é de céu limpo na nossa região rústica, ideal para o trabalho no campo."`
+  3. `"[RÁDIO]: Lembramos aos produtores locais que a feira de grãos acontece no próximo sábado."`
+  4. `"[RÁDIO]: Em outras notícias... As autoridades locais pedem atenção aos moradores do setor norte."`
+  5. `"[RÁDIO]: Uma mulher foi dada como desaparecida após não retornar para casa na noite de terça-feira."`
+  6. `"[RÁDIO]: A polícia acredita que seja um caso isolado, mas recomenda que portas e janelas sejam trancadas ao anoitecer."`
+  7. `"[RÁDIO]: Tenham um bom dia de trabalho e cuide de sua terra."`
+- Pós-boletim no Rádio (`Radio.gd`):
+  * Quando o boletim termina e as tarefas iniciam, o rádio liga a trilha musical ambiente (`musicaDia.wav`) em programação musical (`prompt_interacao` muda para `"Desligar Rádio (Tocando programação musical)"`).
+  * Se o jogador tentar desligar o rádio durante o boletim:
+    Pensamento: `"Preciso ouvir o boletim até o fim."`
+  * Se religar o rádio após o boletim sem música ativa:
+    Pensamento: `"Apenas um chiado calmo na frequência local."`
+    Legenda: `"Rádio: ♪"` (durante música).
+
+1.3. PENSAMENTOS INTERNOS, DICAS E ALERTAS DE HUD (ANTES / DURANTE O INÍCIO DO DIA 1):
+- Ao concluir a seleção de medicamentos (`_pensamento_inicial_pendente` guardado se havia modal aberto):
+  * Pensamento (em `GameManager._ao_aplicar_escolha_medicamentos`, fora da intro se aplicável; no Dia 1 com intro ativa, a `IntroDia1Controller` coordena):
+    - `GameManager`: `"Mais um dia silencioso... Melhor ouvir o rádio e começar o trabalho."`
+- Na `IntroDia1Controller`:
+  * Dica HUD ao assumir o controle após pílulas (`AGUARDANDO_RADIO`):
+    - HUD Objetivo (`LabelTarefas`): `"Ouça o boletim matinal no rádio."`
+    - Dica inferior (`mostrar_dica_intro`): `"[WASD] Movimentar  |  [SHIFT] Correr"` (permanece até o jogador se mover por 2.0s ou após 6.0s de espera).
+  * Ao tentar abrir qualquer porta trancada antes do boletim acabar (`PortaEntrada.interagir()`):
+    - Pensamento + status temporário: `"Preciso ouvir o rádio antes de sair."`
+  * Ao tentar interagir com qualquer tarefa antes de concluir a introdução (`verificar_permissao_tarefa`):
+    - Pensamento: `"Preciso abrir o caderno [X] para ver o que fazer primeiro."`
+  * Ao tentar dormir antes da hora (`Cama` / `GameManager.tentar_dormir()`):
+    - Status HUD: `"Você ainda tem tarefas pendentes!"`
+    - Pensamento: `"Ainda não terminei o trabalho do dia."`
+- Ao terminar o boletim matinal do Rádio (`noticia_finalizada`):
+  * Portas são desbloqueadas (`bloqueada = false`).
+  * Etapa `PENSAMENTO_COMECAR_DIA`:
+    - Pensamento: `"Hora de começar o dia."`
+  * Após 3.5s -> Etapa `TUTORIAL_ABRIR_CADERNO`:
+    - HUD Objetivo: `"Abra o caderno de tarefas [X] para ver o primeiro afazer."`
+    - Dica inferior (`mostrar_dica_intro`): `"Pressione [X] para abrir o caderno de tarefas"`
+  * Ao pressionar `[X]` e abrir o Caderno -> Etapa `TUTORIAL_FECHAR_CADERNO`:
+    - Dica inferior: `"Pressione [X] novamente para guardar o caderno"`
+  * Ao fechar o Caderno (`[X]`) -> Etapa `CONCLUIDA`:
+    - Dispara `GameManager.ativar_sequencia_tarefas_dia()`, ativa `RaioLocalizador` e inicia o cronômetro do dia.
+- Dica de inatividade (45.0s sem progresso no Dia 1):
+  * Pensamento (`4.5s`): `"O paiol fica perto da lavoura... a foice e o machado devem estar lá dentro."`
+
+1.4. LISTA COMPLETA DE TASKS E SUB-ETAPAS DO DIA 1:
+- Modo de execução: **ORDEM SEQUENCIAL OBRIGATÓRIA** (`exigir_ordem_tarefas = true`, `tarefas_totais = 7`).
+- Se o jogador tentar interagir com uma tarefa fora da ordem no Dia 1:
+  * Pensamento + status temporário: `"Melhor fazer uma coisa de cada vez... preciso ver o que está marcado primeiro."`
+- Título do Caderno (`PainelListaTarefas`): `"TAREFAS DO DIA 1"` | Período: `"[ 06:00 • DIURNO ]"` -> `"[ HH:MM • VESPERTINO ]"` -> `"[ NOITE • NOTURNO ]"`.
+- Rodapé do Caderno enquanto há tarefas: `"Atual (%d/7): <Nome da Tarefa>"`.
+
+  TASK 1 — ID interno: `"pegar_foice"`
+  - Título no Caderno: `"Pegar foice no paiol"`
+  - Objeto / Prompt: `FoicePaiol` (dentro do paiol) — Prompt: `"[E] Pegar foice"`
+  - Passo a passo mecânico:
+    1. Ir até o paiol e interagir (`[E]`) com a foice.
+    2. Equipa a foice na hotbar (`player.equipar_foice()`).
+  - Feedback ao concluir:
+    * Status temporário: `"Foice equipada."`
+    * Pensamento (`GameManager`): `"Agora posso limpar aquela plantação lá fora."`
+
+  TASK 2 — ID interno: `"rocar_mato"`
+  - Título no Caderno: `"Roçar plantação"`
+  - Objeto: `PlantacaoCortavel` (lavoura ao lado do paiol)
+  - Passo a passo mecânico:
+    1. Selecionar a foice na hotbar (botão esquerdo do mouse / ação `cortar` perto dos tufos).
+    2. Meta numérica: cortar **92%** dos 80 tufos da plantação (meta arredondada = **74 tufos**; barra/HUD exibe `"Lavoura — Cortados: %d / %d"` e nome de exibição `"Roçar plantação (%d/%d)"`).
+  - Bloqueios / avisos:
+    * Se tentar cortar sem ter a foice (`!tem_foice`):
+      - Pensamento: `"O mato está alto demais. Preciso pegar a foice dentro do paiol."` (fallback `mostrar_aviso`: `"Preciso pegar a foice dentro do paiol primeiro."`)
+    * Se tiver a foice mas outro slot estiver selecionado:
+      - Aviso jogador: `"Selecione a foice na hotbar para cortar."`
+  - Feedback ao concluir:
+    * Pensamento (`GameManager`): `"A lavoura está limpa. Menos uma coisa para fazer."`
+
+  TASK 3 — ID interno: `"pegar_machado"`
+  - Título no Caderno: `"Pegar machado no paiol"`
+  - Objeto / Prompt: `MachadoPaiol` (dentro do paiol) — Prompt: `"[E] Pegar machado"`
+  - Passo a passo mecânico:
+    1. Voltar ao paiol e pegar o machado (`[E]`).
+    2. Equipa o machado na hotbar (`player.equipar_machado()`).
+  - Feedback ao concluir:
+    * Pensamento (`MachadoPaiol` e `GameManager`): `"Com esse machado posso rachar a lenha no cepo do quintal."`
+    * Status temporário / aviso: `"Machado equipado."`
+
+  TASK 4 — ID interno: `"cortar_lenha"`
+  - Título no Caderno: `"Cortar lenha no cepo"`
+  - Objeto / Prompts: `CepoLenha` (quintal)
+    - Prompt inicial: `"[E] Colocar tora (%d/4)"` (onde `%d` começa em `0`)
+    - Prompt após colocar a tora: `"[E] Rachar lenha (%d/4)"`
+    - Prompt se já cortada: `"Lenha cortada"`
+    - Prompt de fallback caso ainda sem machado configurado no cepo: `"Pegar machado"`
+  - Passo a passo mecânico:
+    1. Meta numérica: **4 toras rachadas** (`toras_necessarias = 4`), em 2 interações por tora (colocar tora no cepo -> rachar com o machado).
+  - Bloqueios / avisos:
+    * Sem machado no inventário:
+      - Pensamento / aviso: `"Preciso pegar o machado dentro do paiol primeiro."`
+    * Com machado mas em outro slot da hotbar:
+      - Aviso: `"Selecione o machado na hotbar para cortar."`
+  - Feedback ao concluir:
+    * Pensamento (`GameManager`): `"Lenha pronta para a noite."`
+
+  TASK 5 — ID interno: `"regar_horta"` (4 sub-etapas integradas)
+  - Título no Caderno: `"Regar as plantas"`
+  - Objetos envolvidos: `PlantacaoRegar`, `BaldePaiol`, `PocoInterativo`.
+  - Sub-etapas e textos literais exatos:
+    * Sub-etapa 5A — Testar o regador na horta (`PlantacaoRegar`):
+      - Prompt inicial: `"[E] Regar Plantas"`
+      - Ao interagir: o regador falha (`regador_testado = true`).
+      - Pensamento + status + aviso: `"O regador automático quebrou, preciso buscar água no poço velho."`
+      - Prompt/nome da plantação muda para: `"Precisa de água (Balde no Paiol)"` / `"Pegue o balde no paiol e busque água no poço velho."`
+    * Sub-etapa 5B — Pegar o balde (`BaldePaiol`):
+      - Prompt: `"[E] Pegar Balde"`
+      - Se interagir antes da Sub-etapa 5A: Pensamento/status/aviso: `"Não preciso do balde agora."`
+      - Ao pegar após o regador quebrar (`jogador_com_balde = true`):
+        Pensamento/status/aviso: `"Peguei o balde. Agora preciso encher de água no poço velho."`
+        Nome na horta muda para: `"Encha o balde de água no poço velho."`
+    * Sub-etapa 5C — Encher o balde no poço (`PocoInterativo`):
+      - Prompt: `"[E] Encher Balde"`
+      - Se interagir antes da Sub-etapa 5A: `"Um poço velho... ainda tem água lá embaixo."`
+      - Se interagir sem o balde: `"Preciso pegar o balde no paiol primeiro para tirar água."`
+      - Ao encher (`balde_com_agua = true`):
+        Pensamento/status/aviso: `"O balde está cheio. Agora posso regar as plantas."`
+        Prompt/nome na horta muda para: `"[E] Regar Plantas (Balde Cheio)"` / `"Volte e regue as plantas."`
+      - Se interagir novamente no poço já com balde cheio:
+        `"O balde já está cheio. Preciso voltar e regar as plantas."`
+    * Sub-etapa 5D — Concluir a rega (`PlantacaoRegar`):
+      - Interagir na horta com o balde cheio conclui a tarefa.
+      - Pensamento/status/aviso: `"Plantas regadas."`
+
+  TASK 6 — ID interno: `"consertar_cerca"`
+  - Título no Caderno: `"Consertar a cerca"`
+  - Item necessário: `&"tabuas_cerca"` x1 (`ConjuntoTabuas` no paiol — prompt `"[E] Pegar Tábuas"`, nome hotbar `"Tábuas"`).
+  - Objeto / Prompt: `CercaQuebradaTarefa` — Prompt: `"[E] Consertar a cerca (5 setas • 6.5s)"`
+  - Passo a passo mecânico:
+    1. Pegar tábuas no paiol.
+    2. Completar minigame de sequência direcional: **5 setas** em **6.5 segundos** (`"WASD / Setas  •  Botão Direito / Backspace: Cancelar"`).
+  - Bloqueios / avisos:
+    * Sem tábuas:
+      - Pensamento: `"Preciso pegar as tábuas no paiol para consertar a cerca."`
+      - Status temporário: `"Você precisa das Tábuas (no paiol) para consertar a cerca!"`
+    * Minigame erro/tempo: `"Tecla errada! Sequência alterada"` / `"Tempo esgotado! Sequência reiniciada"`
+  - Feedback ao concluir:
+    * Status temporário: `"Cerca consertada com as tábuas!"`
+    * Pensamento (`GameManager`): `"A cerca está firme de novo."`
+
+  TASK 7 — ID interno: `"consertar_caixa_agua"`
+  - Título no Caderno: `"Consertar caixa d'água"`
+  - Item necessário: `&"silver_tape"` x1 (`FitaSilverTape` na casa/pátio — prompt `"[E] Pegar Silver Tape"`, nome hotbar `"Silver Tape"`).
+  - Objeto / Prompt: `CaixaDaAguaTarefa` — Prompt: `"[E] Tampar vazamento (5 setas • 6.0s)"`
+  - Passo a passo mecânico:
+    1. Coletar Silver Tape.
+    2. Completar minigame de sequência direcional: **5 setas** em **6.0 segundos**.
+  - Bloqueios / avisos:
+    * Sem Silver Tape:
+      - Pensamento: `"Preciso de Silver Tape (na casa ou no pátio) para tampar o vazamento."`
+      - Status temporário: `"Você precisa de Silver Tape para tampar o vazamento!"`
+  - Feedback ao concluir:
+    * Status temporário: `"Vazamento da caixa d'água tampado com Silver Tape!"`
+    * Como é a última tarefa do Dia 1 (`tarefas_concluidas >= tarefas_totais`), dispara o anoitecer imediato!
+
+1.5. TRANSIÇÃO TARDE -> NOITE -> DORMIR (FIM DO DIA 1):
+- Ao chegar na penúltima tarefa (`tarefas_concluidas == tarefas_totais - 1`) ou quando o relógio atinge <= 35% restante do dia:
+  * Muda para `TARDE` (`horario_atual = 1`, HUD: `"TARDE  •  %s"`).
+  * Desbloqueia a lanterna (`_processar_desbloqueio_lanterna_horario(1)`), exibe destaque `[F] Lanterna: Apagada` e pensa:
+    `"Está escurecendo, devo usar a lanterna."`
+- Ao concluir todas as 7 tarefas (`concluir_tarefa` -> `iniciar_evento_terror()`):
+  * Pensamento: `"Escureceu rápido demais... Não devo ficar aqui fora. Preciso ir dormir."`
+  * Iluminação transiciona para `NOITE` (`horario_atual = 2`), lanterna permanece liberada (se apagada em zona de breu noturno, `Player` bloqueia: `"Escuro demais para apagar a lanterna aqui!"`; ao interagir no escuro sem lanterna: `"Está escuro demais! Ligue a lanterna [F] para enxergar o que está fazendo!"`).
+  * `RaioLocalizador` se desativa (`esta_ativo == false`).
+- Verificação ao tentar dormir na Cama (`[E] Dormir`) à noite (`Cama` -> `GameManager.tentar_dormir()`):
+  1. Se `exigir_lareira_acesa_para_dormir` e `!lareira_acesa`:
+     - Bloqueia cama (`precisa_aquecer = true`).
+     - Pensamento: `"Está frio, devo acender a lareira."`
+     - Status/HUD: `"Pegue lenha e acenda a lareira."`
+     - Sub-etapa `PilhaLenha` (`[E] Pegar lenha`):
+       * Se tentar antes da noite/necessidade: `"Não preciso de lenha agora."`
+       * Ao pegar (`jogador_com_lenha = true`):
+         Pensamento: `"Peguei a lenha. Agora vou colocar na lareira e acender o fogo."`
+         HUD: `"Acenda a lareira."`
+     - Sub-etapa `Lareira` (`[E] Acender lareira`):
+       * Se tentar sem lenha: `"Preciso pegar lenha antes de acender o fogo."`
+       * Ao acender (`lareira_acesa = true`):
+         Pensamento: `"O fogo pegou... A casa já está esquentando. Agora posso dormir."`
+         HUD: `"Vá dormir na cama."`
+  2. Se porta(s) da casa estiverem abertas (`_obter_estado_portas_dormir()`):
+     - Ambas abertas:
+       HUD: `"Feche a porta da entrada e a do quarto antes de dormir."`
+       Pensamento: `"Deixei a porta da entrada e a do quarto abertas... Preciso fechar as duas antes de dormir."`
+     - Só entrada aberta:
+       HUD: `"Feche a porta da entrada antes de dormir."`
+       Pensamento: `"Deixei a porta da entrada aberta... Preciso fechá-la antes de dormir."`
+     - Só quarto aberto:
+       HUD: `"Feche a porta do quarto antes de dormir."`
+       Pensamento: `"Deixei a porta do quarto aberta... Preciso fechá-la antes de dormir."`
+  3. Tudo cumprido (ou sem bloqueios):
+     - Tela escurece com texto: `"Fim do Dia 1..."` (ou `"Fim da Demo — Dia 1 Concluído."` se `modo_apenas_dia_1 = true`).
+     - Como `dia_concluido == 1`, inicia `_executar_sequencia_pesadelo()`.
+
+
+--------------------------------------------------------------------------------
+[BLOCO 2] PESADELO 1 (NOITE ENTRE DIA 1 E MADRUGADA 1)
+--------------------------------------------------------------------------------
+Scripts/Cena: `scenes/levels/pesadelo.tscn`, `ControladorPesadeloDia1.gd`, `MonstroPesadelo.gd`
+
+- Gatilho de Início & Condições:
+  Carrega `res://scenes/levels/pesadelo.tscn` (`em_pesadelo = true`).
+  Jogador spawna em corredor escuro com lanterna desbloqueada (`lanterna_desbloqueada_inicialmente = true`), sem UI de tarefas (`LabelTarefas.visible = false`).
+- Áudio / Atmosfera:
+  * Ambiente azul-escuro com neblina densa (`fog_density = 0.018` -> aproxima para `0.028` no jumpscare).
+  * Drone de tensão grave gerado proceduralmente + batida grave.
+  * Durante 12.0 segundos (`duracao_fase_tensao`), o FOV da câmera fecha lentamente de `75.0` para `58.0` enquanto a luz ambiente esfria.
+- Textos Literais:
+  * Não há falas de rádio, pensamentos nem tarefas exibidas durante o pesadelo (experiência puramente sensorial).
+- Desfecho / Jumpscare (`MonstroPesadelo`):
+  * Aos 12s, trava câmera e movimento do jogador, força olhar na altura do monstro (`alvo_y = 1.65`) e dispara o jumpscare animado (`"atacar_garras"` / ataque aproximado de câmera).
+  * Aplica corte preto imediato no HUD (`mostrar_corte_preto_imediato(true)`) e retorna para `world.tscn` preservando o `dia_atual == 1` e invocando `GameManager.iniciar_evento_madrugada(true)`.
+
+
+--------------------------------------------------------------------------------
+[BLOCO 3] MADRUGADA 1 — A PORTA ABERTA (PÓS-PESADELO 1)
+--------------------------------------------------------------------------------
+Scripts: `GameManager.gd` (`iniciar_evento_madrugada`, `_processar_narrativa_madrugada`, `ao_fechar_porta_madrugada`),
+         `Radio.gd` (`tocar_transmissao_madrugada`), `Cama.gd`, `PortaEntrada.gd`.
+
+- Gatilho de Início & Condições:
+  * `evento_madrugada_ativo = true`, `horario_atual = 2` (`NOITE`, 0.0s transição).
+  * Lanterna desbloqueada (`_processar_desbloqueio_lanterna_horario(2)`).
+  * Ameaças noturnas externas desativadas (`_desativar_ameacas_e_eventos_noite()`).
+  * Porta de entrada (`porta_principal`) é aberta instantaneamente (`definir_aberta_instantaneo(true)`).
+  * `RaioLocalizador` aponta para a porta de entrada (enquanto aberta) ou cama (após fechar).
+  * Nota: se tentar dormir antes de verificar/fechar a porta:
+    - Cama (`cama.gd`): se `_existem_portas_abertas()`:
+      Pensamento: `"Não dá para voltar a dormir agora... preciso ver o que abriu aquela porta."`
+    - Ou fallback de porta aberta no `GameManager`: mensagens padrão de porta aberta (`"Feche a porta da entrada antes de dormir."`).
+
+- Rádio / Áudio Narrativo (Texto Literal):
+  * Toca em modo estática + loop (`tocar_transmissao_madrugada()` em `Radio.gd`):
+    `"...sinal instável... três horas da madrugada... moradores da zona rural devem verificar portas e janelas..."`
+
+- Pensamentos Internos & Alertas de HUD (Sequência Cronológica Exata):
+  * Etapa 0 — Ao acordar na cama:
+    - HUD Objetivo: `"Verifique a corrente de ar e feche a porta de entrada."`
+    - Pensamento (`4.5s`): `"Que frio é esse...? Tem uma corrente de ar vindo da sala."`
+  * Etapa 1 — Ao entrar na sala (`_area_sala_madrugada`) ou ter a porta no campo de visão (após >= 1.2s de acordar):
+    - Pensamento (`4.5s`): `"A porta está aberta... Eu tenho certeza de que tranquei antes de dormir. Será que alguém entrou aqui?"`
+  * Etapa 2 — Ao aproximar-se da porta (<= 2.15m na `_area_aprox_porta_madrugada`, após >= 1.6s da etapa anterior):
+    - Pensamento (`4.5s`): `"Nada foi mexido e a fechadura não está arrombada... Ninguém entrou."`
+  * Etapa 3 — Ao fechar a porta (`ao_fechar_porta_madrugada()` -> `[E] Fechar Porta`):
+    - HUD Objetivo: `"Porta fechada. Volte para a cama e durma."`
+    - Pensamento (`4.8s`): `"Deve ter sido só o vento forte da madrugada que empurrou o trinco. É isso... foi só o vento. Preciso voltar a dormir."`
+
+- Transição de Fim da Madrugada 1:
+  * Ao interagir com a Cama com as portas fechadas (`tentar_dormir()`):
+    - Registra noite sobrevivida (`noite_sobrevivida`), limpa pílulas anteriores e incrementa `dia_atual = 2`.
+    - Tela preta de transição com texto customizado: `"Amanhecendo — Dia 2..."` -> inicia Dia 2.
+
+
+--------------------------------------------------------------------------------
+[BLOCO 4] DIA 2 — MODO LIVRE (PREPARAÇÃO DA FAZENDA E DEFESAS)
+--------------------------------------------------------------------------------
+Scripts principais: `GameManager.gd`, `Radio.gd`, `TrigoColhido.gd`, `ComedouroAnimais.gd`,
+`TabuasPaiol.gd`, `JanelaAberta.gd`, `ArmadilhaPaiol.gd`, `PontoArmadilhaUrso.gd`,
+`MachadoPaiol.gd`, `CepoLenha.gd`, `PilhaLenha.gd`, `Lareira.gd`, `PainelListaTarefas.gd`.
+
+4.1. GATILHO DE INÍCIO & CONDIÇÕES (DIA 2):
+- Após a tela modal de Medicação Matinal (`MenuEscolhaMedicamentos`):
+  * `dia_atual = 2`, `horario_atual = 0` (`DIA`, 06:00 -> 18:00).
+  * `exigir_ordem_tarefas = true`, PORÉM `tarefas_em_ordem_livre() == true` para `dia_atual >= 2`
+    (ou seja, nenhuma ordem obrigatória e nenhuma aleatoriedade — todas as 5 tarefas são
+    desbloqueadas simultaneamente após o boletim do rádio).
+  * Portas da casa começam trancadas até ouvir o boletim (`_aguardando_boletim_dia2 = true`).
+  * `tarefas_totais = 5`.
+  * Qualquer mecânica/nó de examinar rastros ou pegadas foi removida (`GerenciadorMisterio.preparar_ciclo_dia()` apenas limpa rastros existentes).
+- Ao fechar a Medicação:
+  * Pensamento (`3.8s`): `"Dormi mal... Preciso ouvir o rádio e preparar a fazenda antes que escureça."`
+  * HUD Objetivo: `"Ouça o boletim matinal no rádio."`
+  * Se tentar abrir porta antes do fim do rádio: `"Preciso ouvir o rádio antes de sair."`
+  * Se tentar interagir com tarefa antes do fim do rádio: `"Preciso ouvir o boletim matinal no rádio primeiro."`
+
+4.2. RÁDIO / ÁUDIO NARRATIVO DO DIA 2 (TEXTO LITERAL):
+- Boletim matinal automático (`transmissoes_dias` para `dia: 2`, `pausa_entre_frases: 1.6`s):
+  1. `"[RÁDIO]: Atenção moradores da zona rural. As autoridades confirmaram novos relatos de algo rondando as fazendas durante a madrugada."`
+  2. `"[RÁDIO]: Testemunhas descrevem uma figura alta nos limites das propriedades. Ninguém sabe se é um invasor ou algo pior."`
+  3. `"[RÁDIO]: Recomendamos reforçar janelas, preparar defesas no quintal e manter a casa aquecida e trancada após o pôr do sol."`
+- Ao terminar o boletim (`concluir_boletim_matinal_dia2()`):
+  * Portas da casa são desbloqueadas (`bloqueada = false`).
+  * Todas as 5 tarefas do Dia 2 ficam disponíveis simultaneamente e `RaioLocalizador` passa a apontar dinamicamente para o alvo pendente mais próximo (ou para o destino do item-chave que o jogador está segurando).
+  * Pensamento (`4.6s`): `"O que ronda essas fazendas não vai me pegar desprevenido. Preciso cuidar dos animais, fechar a janela, armar a armadilha e garantir lenha."`
+  * Rádio inicia música ambiente (`musicaDia.wav`).
+
+4.3. PENSAMENTOS, HUD & CADERNO NO DIA 2:
+- Título no Caderno (`PainelListaTarefas`): `"TAREFAS DO DIA 2"`
+- Rodapé do Caderno: `"Ordem livre • Pendentes: %d de 5  |  [X] Ocultar"` (ou `"» Tudo pronto! Volte e durma na cama."` ao concluir todas).
+- HUD Objetivo (muda dinamicamente conforme item carregado pelo jogador):
+  * Sem item-chave em mãos: `"Tarefas do Dia 2 (%d/5) — Ordem livre [X]"`
+  * Segurando trigo: `"Abasteça o comedouro dos animais no celeiro. (%d/5)"`
+  * Segurando tábuas: `"Vá até a janela aberta da casa e pregue as tábuas. (%d/5)"`
+  * Segurando armadilha: `"Monte a armadilha de urso no quintal perto da passagem. (%d/5)"`
+  * Segurando lenha: `"Acenda a lareira dentro de casa. (%d/5)"`
+- Dica de inatividade (45.0s sem progresso no Dia 2+):
+  * Pensamento (`4.5s`): `"O paiol fica perto da lavoura... as ferramentas e materiais devem estar lá dentro."`
+
+4.4. LISTA COMPLETA DE TASKS DO DIA 2 (ORDEM LIVRE — 5 TAREFAS):
+
+  TASK A — ID interno: `"abastecer_comedouro"`
+  - Título no Caderno: `"Abastecer o comedouro com o trigo colhido"`
+  - Dependência interna (2 etapas):
+    1. Pegar o trigo (`TrigoColhido` no paiol) — Prompt: `"[E] Pegar Trigo Colhido"`
+       - Ao pegar (`jogador_com_trigo = true`):
+         Pensamento (`4.0s`): `"Peguei o trigo colhido ontem. Agora preciso levar até o comedouro dos animais no celeiro."`
+         Status temporário: `"Abasteça o comedouro dos animais no celeiro."`
+         (`RaioLocalizador` aponta imediatamente para o Comedouro.)
+    2. Abastecer (`ComedouroAnimais` no celeiro) — Prompt: `"[E] Abastecer Comedouro"`
+       - Bloqueio se tentar no Dia 1: `"Ainda há feno seco para os animais hoje."`
+       - Bloqueio se tentar no Dia 2 sem o trigo: `"O comedouro está vazio. Preciso pegar o trigo colhido ontem antes."`
+       - Ao abastecer (`comedouro_abastecido = true`):
+         Pensamento (`3.8s`): `"Comedouro abastecido. Pelo menos os animais estão alimentados."`
+
+  TASK B — ID interno: `"construir_janela"`
+  - Título no Caderno: `"Fechar a janela aberta da casa"`
+  - Dependência interna (2 etapas):
+    1. Pegar tábuas (`TabuasPaiol` no paiol) — Prompt: `"[E] Pegar Tábuas de Madeira"`
+       - Ao pegar (`jogador_com_tabuas = true`):
+         Pensamento (`4.2s`): `"Peguei as tábuas. Vou fechar aquele buraco na janela da casa antes que escureça."`
+         Status temporário: `"Vá até a janela aberta da casa e pregue as tábuas."`
+         (`RaioLocalizador` aponta imediatamente para a Janela Aberta.)
+    2. Fechar buraco da parede (`JanelaAberta` na casa) — Prompt: `"[E] Fechar Janela Aberta"`
+       - Bloqueio sem tábuas: `"Esse buraco na parede deixa a casa exposta... Preciso pegar tábuas no paiol para fechar isso."`
+       - Ao concluir (`janela_fechada = true`):
+         Pensamento (`4.0s`): `"Pronto, a janela está fechada. Pelo menos ninguém entra por aqui agora."`
+
+  TASK C — ID interno: `"montar_armadilha_urso"`
+  - Título no Caderno: `"Montar armadilha de urso no quintal"`
+  - Dependência interna (2 etapas):
+    1. Pegar armadilha (`ArmadilhaPaiol` no paiol) — Prompt: `"[E] Pegar Armadilha de Urso"`
+       - Ao pegar (`jogador_com_armadilha = true`):
+         Pensamento (`4.4s`): `"Pesada e enferrujada... Se alguém tentar se aproximar da casa hoje à noite, vai ter uma surpresa."`
+         Status temporário: `"Monte a armadilha de urso no quintal perto da passagem."`
+         (`RaioLocalizador` aponta imediatamente para o ponto no quintal.)
+    2. Montar no quintal (`PontoArmadilhaUrso`) — Prompt: `"[E] Montar Armadilha de Urso"`
+       - Bloqueio sem armadilha: `"Seria um bom lugar para esconder uma armadilha... Preciso pegar a armadilha de urso no paiol."`
+       - Ao armar (`armadilha_montada = true`):
+         Pensamento (`4.4s`): `"Armadilha armada e escondida no mato. Quero ver aquele sujeito rondar por aqui agora."`
+
+  TASK D — ID interno: `"cortar_lenha"`
+  - Título no Caderno: `"Cortar lenha no cepo"`
+  - Dependência interna:
+    1. Pegar o machado (`MachadoPaiol` no paiol, caso ainda não esteja com ele):
+       Prompt: `"[E] Pegar machado"` -> Pensamento: `"Com esse machado posso rachar a lenha no cepo do quintal."` / Status: `"Machado equipado."`
+    2. Rachar **4 toras** no `CepoLenha` (`"[E] Colocar tora (%d/4)"` -> `"[E] Rachar lenha (%d/4)"`):
+       - Bloqueios: `"Preciso pegar o machado dentro do paiol primeiro."` / `"Selecione o machado na hotbar para cortar."`
+       - Ao concluir: Pensamento (`3.0s`): `"Lenha pronta para a noite."`
+
+  TASK E — ID interno: `"acender_lareira"`
+  - Título no Caderno: `"Acender lareira para aquecer a casa"`
+  - Dependência interna (2 etapas):
+    1. Pegar lenha (`PilhaLenha` no quintal) — Prompt: `"[E] Pegar lenha"`
+       - No Dia 2 pode ser pega a qualquer momento (pois `acender_lareira` já é tarefa ativa do dia!).
+       - Ao pegar (`jogador_com_lenha = true`):
+         Pensamento: `"Peguei a lenha. Agora vou colocar na lareira e acender o fogo."`
+         Status temporário: `"Acenda a lareira."`
+    2. Acender (`Lareira` na sala) — Prompt: `"[E] Acender lareira"` -> `"Lareira acesa"`
+       - Bloqueio sem lenha: `"Preciso pegar lenha antes de acender o fogo."`
+       - Ao concluir (`lareira_acesa = true`):
+         Pensamento (`GameManager`): `"O fogo pegou... A casa já está aquecida para a noite."`
+
+4.5. ANOITECER E TRANSIÇÃO DO DIA 2:
+- Ao restar 1 tarefa (`4/5`) ou <= 35% do tempo diurno: muda para `TARDE`, libera lanterna e exibe:
+  `"Está escurecendo, devo usar a lanterna."`
+- Ao concluir todas as 5 tarefas:
+  * `RaioLocalizador` desativa.
+  * Muda para `NOITE` (`iniciar_evento_terror()`):
+    Pensamento: `"Escureceu rápido demais... Não devo ficar aqui fora. Preciso ir dormir."`
+- Ao tentar dormir na cama (`tentar_dormir()`):
+  * Se as portas (entrada/quarto) estiverem abertas, exige fechá-las (mesmas falas de portas do Dia 1).
+  * (Se a tarefa `acender_lareira` já foi concluída no Dia 2, `lareira_acesa` já é `true`; caso debug ou tempo tenha forçado noite antes, exige lareira acesa.)
+  * Como `dia_concluido == 2` e `!livre_debug`, aciona **`controlador_madrugada_dia2.iniciar_sequencia()`** em vez de ir direto ao Dia 3!
+
+
+--------------------------------------------------------------------------------
+[BLOCO 5] MADRUGADA 2 — O ATAQUE À ARMADILHA E INVASÃO (DIA 2 -> DIA 3)
+--------------------------------------------------------------------------------
+Script: `scripts/core/controlador_madrugada_dia2.gd`, `PontoArmadilhaUrso.gd`, `PortaEntrada.gd`,
+        `Esconderijo.gd`, `HUD.gd`
+
+5.1. GATILHO DE INÍCIO & CONDIÇÕES (`INICIO` -> `APOS_SOM_ARMADILHA`):
+- Ao dormir no fim do Dia 2, executa fade preto ("dormindo") e desperta o jogador em sua cama:
+  * `evento_madrugada_dia2_ativo = true`, `horario_atual = 2` (`NOITE`), neblina noturna densa.
+  * Apaga fogo alto da lareira deixando apenas **brasa fraca** (`aplicar_brasa_madrugada()`).
+  * Mantém porta do quarto fechada/livre, mas **tranca as portas externas/entrada**:
+    `mensagem_bloqueio = "Melhor não abrir a porta agora... tem alguma coisa lá fora!"`
+  * Dispara no quintal o som metálico pesado da armadilha de urso sendo acionada e um grito/rosnado distante da criatura (0.35s).
+  * `RaioLocalizador` permanece **desativado** durante a tensão inicial.
+
+5.2. PENSAMENTOS INTERNOS, ALERTAS E SEQUÊNCIA TEMPORIZADA (TEXTO LITERAL):
+1. Ao acordar (`0.0s` / `APOS_SOM_ARMADILHA`):
+   - HUD Objetivo: `"Verifique o barulho lá fora."`
+   - Pensamento (`4.6s`): `"O que foi isso?! A armadilha... pegou alguma coisa lá fora!"`
+   - Se o jogador tentar dormir novamente durante o evento (`GameManager.tentar_dormir()`):
+     Pensamento (`3.2s`): `"Não consigo voltar a dormir com essa coisa rondando lá fora!"`
+   - Se tentar abrir a porta de entrada trancada:
+     Pensamento + status: `"Melhor não abrir a porta agora... tem alguma coisa lá fora!"`
+
+2. Gatilho de Tensão (`TENSAO_ESCONDERIJO`):
+   - Dispara quando o jogador pisa na sala (ou automaticamente após **6.0s** sem sair do quarto):
+   - Sequência sonora:
+     * Metal pesado sendo arrastado/arrebentado fora da casa;
+     * 4 passos pesados aproximando-se da varanda (0.35s, 0.85s, 1.35s, 1.85s);
+     * Pancada violenta na porta da frente aos 1.35s (`_tocar_batida_porta()`);
+     * Flash de estática / tensão (`hud.disparar_flash_estatica_madrugada(0.32)`).
+   - Alerta vermelho central urgente (`hud.definir_alerta_urgente_madrugada`):
+     `"ESCONDA-SE. ELE ESTÁ AQUI."`
+   - HUD Objetivo: `"Procure um esconderijo dentro de casa!"`
+   - Pensamento (`4.5s`): `"Ele escapou da armadilha... está tentando entrar!"`
+   - Se o jogador entrar num armário (`Esconderijo`):
+     * Prompts de esconderijo: `"[E] Esconder-se no armário"` / `"[E] Esconder-se em <nome>"` / `"[E] Sair de <nome>"`.
+     * Se a lanterna estiver ligada dentro do armário: status `"A luz está vazando! Apague a lanterna [F]!"`.
+     * HUD ativa vinheta sombria de esconderijo (`definir_vinheta_esconderijo_madrugada(true)`).
+
+3. Checagem de Descoberta na Janela (aos **8.0s** da tensão):
+   - Se o jogador **não** estiver escondido (`!esta_escondido()`) e estiver perto da entrada/janela (<= 3.6m):
+     uma instância temporária da **Silhueta** surge na janela externa observando, dispara flash de estática (`0.38s`) e se dissolve após 1.35s.
+   - Aos **10.2s**: 4 passos pesados se afastam na terra/varanda.
+
+4. Liberação para Inspeção (`INSPECAO_QUINTAL`, aos **12.0s**):
+   - Remove o alerta vermelho urgente e a vinheta de esconderijo.
+   - Desbloqueia as portas da casa.
+   - Prepara a armadilha arrebentada no quintal (`PontoArmadilhaUrso.preparar_inspecao_arrebentada_madrugada()`).
+   - Ativa `RaioLocalizador` apontando diretamente para a armadilha arrebentada.
+   - HUD Objetivo: `"Verifique a armadilha no quintal."`
+   - Prompt no objeto: `"[E] Inspecionar Armadilha Arrebentada"`
+
+5. Conclusão da Inspeção (`CONCLUIDO`):
+   - Ao interagir com a armadilha arrebentada (`notificar_armadilha_inspecionada()`):
+     * Pensamento (`4.8s`): `"Ele abriu uma armadilha de aço na força bruta... O que diabos está rondando essa fazenda?"`
+     * Status temporário: `"Você inspecionou a armadilha arrebentada."`
+   - Após 3.5s, realiza fade preto suave e chama `GameManager.concluir_madrugada_dia2_para_dia3()`, registrando a noite sobrevivida, limpando efeitos de medicamentos e iniciando **`dia_atual = 3`**.
+
+
+--------------------------------------------------------------------------------
+[BLOCO 6] DIA 3, DIA 4 E DIAS 5+ (CONTINUAÇÃO / BOLETINS IMPLEMENTADOS)
+--------------------------------------------------------------------------------
+Scripts: `GameManager.gd`, `Radio.gd`, `DiretorEventosNoite.gd`
+
+- Estado atual no código:
+  * Quando `dia_atual >= 3`, `GameManager._reconstruir_fila_tarefas_dia()` reutiliza `tarefas_dia_2` (as mesmas 5 tarefas em ordem livre: `abastecer_comedouro`, `construir_janela`, `montar_armadilha_urso`, `cortar_lenha`, `acender_lareira`).
+  * Não há controlador narrativo exclusivo pós-Dia 3 além dos boletins de rádio abaixo e da progressão de dificuldade noturna (`obter_parametros_dificuldade_dia`).
+
+- RÁDIO DIA 3 (`transmissoes_dias` para `dia: 3`, `pausa_entre_frases: 1.7`s):
+  1. `"[RÁDIO]: ...estática... Rádio Vale Verde em boletim de emergência."`
+  2. `"[RÁDIO]: As linhas de comunicação com o setor norte foram interrompidas durante a madrugada."`
+  3. `"[RÁDIO]: Moradores relataram vultos imóveis observando as janelas das propriedades rurais."`
+  4. `"[RÁDIO]: Não aponte a lanterna diretamente para fora se notar movimento na escuridão."`
+
+- RÁDIO DIA 4 (`transmissoes_dias` para `dia: 4`, `pausa_entre_frases: 1.8`s):
+  1. `"[RÁDIO]: ...gravação automática da Rádio Vale Verde... frequência local."`
+  2. `"[RÁDIO]: Não há mais equipe de plantão no estúdio. As estradas seguem fechadas."`
+  3. `"[RÁDIO]: Conclua o que resta em sua terra e retorne para dentro antes que caia a noite."`
+  4. `"[RÁDIO]: Fim da transmissão."`
+
+- RÁDIO DIA 5+ (`Radio._gerar_boletim_endless(dia)`, rotação de 4 modelos por `posmod(dia - 1, 4)`):
+  * Modelo A:
+    1. `"[RÁDIO]: ...estática forte... Rádio Vale Verde — registro automático do Dia %d."`
+    2. `"[RÁDIO]: Neblina densa cobrindo toda a fazenda ao entardecer. Conclua os reparos antes que escureça."`
+    3. `"[RÁDIO]: Use os armários em silêncio se ouvir passos pesados perto da cerca."`
+  * Modelo B:
+    1. `"[RÁDIO]: ...frequência de emergência do Dia %d... oscilação na rede elétrica rural."`
+    2. `"[RÁDIO]: Se a energia da casa cair durante a noite, verifique o quadro de fusíveis externo."`
+    3. `"[RÁDIO]: A mata ao sul continua fechada em breu absoluto — não avance sem lanterna."`
+  * Modelo C:
+    1. `"[RÁDIO]: ...sinal intermitente... boletim meteorológico isolado do Dia %d."`
+    2. `"[RÁDIO]: Atividade noturna intensificada ao redor do celeiro e do pátio."`
+    3. `"[RÁDIO]: Vigie pela janela sem chamar atenção direta com o facho da lanterna."`
+  * Modelo D:
+    1. `"[RÁDIO]: ...transmissão repetidora automática... Dia %d na fazenda."`
+    2. `"[RÁDIO]: O cair da tarde está chegando mais rápido. Priorize horta, cocho, bomba e caixa d'água."`
+    3. `"[RÁDIO]: Mantenha a lanterna desligada dentro da casa iluminada e ao se esconder."`
+  (Observação narrativa: o Modelo D acima menciona "horta, cocho, bomba e caixa d'água", refletindo o conjunto antigo de tarefas de endless.)
+
+- EVENTOS NOTURNOS DINÂMICOS (`DiretorEventosNoite.gd` + `CaixaFusiveis.gd` + `Player.gd`):
+  * Estática no rádio + marcador sonoro noturno (`"paiol"`, `"celeiro"` ou `"varanda"`):
+    Status temporário: `"Estática no rádio... algo se move perto do %s."`
+  * Queda de fusível (`disparar_queda_fusivel()`):
+    Status temporário: `"Queda de fusível! As luzes da casa falharam temporariamente."`
+  * Caixa de fusíveis (`CaixaFusiveis.gd`):
+    Prompts: `"Verificar Caixa de Fusíveis"`, `"Religar Fusível"`, `"Recarregar Luzes de Vigília"`, `"Testar Quadro de Fusíveis"`.
+    Status: `"Quadro de fusíveis estável."` / `"Energia da casa restabelecida!"`.
+  * Luz de lanterna no Rondante (`Player._ao_rondante_atordoado()`):
+    Status: `"Criatura desnorteada pela luz! Recue!"`
+  * Janela de vigília (`JanelaVigilia.gd`): Prompt: `"[E] Espiar pela janela"` | HUD: `"[E] Sair da Janela"`.
+
+
+--------------------------------------------------------------------------------
+[LORE OPCIONAL NO CENÁRIO] DOCUMENTOS LEGÍVEIS (DISPONÍVEIS PARA LEITURA LIVRE)
+--------------------------------------------------------------------------------
+Cenas: `scenes/props/documento_mesa.tscn`, `scenes/props/jornal_mesa.tscn`,
+       `scenes/props/documento_rondante.tscn`
+Script: `scripts/interactables/documento_leitura.gd` / `PainelLeituraDocumento.gd`
+
+Estes 3 documentos estão posicionados no mapa (`Casa _final-col` / celeiro) e podem
+ser lidos a qualquer momento, sem ligação obrigatória com o avanço de tarefas:
+
+1. `documento_mesa.tscn` (`documento_id = &"bilhete_caseiro"`)
+   - Prompt: `"[E] Ler Bilhete"`
+   - Título: `"Bilhete do Antigo Caseiro"`
+   - Subtítulo: `"ANOTAÇÃO MANUSCRITA — DEIXADA NA MESA"`
+   - Texto Literal:
+     "Para quem assumir a vigília:
+
+     1. Nunca ignore o silêncio atrás de você depois que o sol cair. Se sentir o ar pesado, olhe rápido para trás [Q] sem a lanterna ligada — ela não suporta ser observada no escuro.
+
+     2. Se a sua lanterna começar a piscar enquanto olha para o vulto, DESLIGUE [F] imediatamente. A luz direta alimenta a fúria dela.
+
+     3. O abrigo de madeira lá fora segura a investida dela, mas só funciona se você permanecer no escuro. Se acender a lanterna lá dentro, ela saberá exatamente onde você está."
+
+2. `jornal_mesa.tscn` (`documento_id = &"jornal_silhueta"`)
+   - Prompt: `"[E] Ler Jornal"`
+   - Título: `"A Sombra da Safra"`
+   - Subtítulo: `"GAZETA RURAL — EDIÇÃO EXTRA | OUTONO"`
+   - Texto Literal:
+     "MORADORES RELATAM FIGURA ALTA NAS BORDAS DO MILHARAL
+
+     Diversos trabalhadores da antiga propriedade deixaram suas ferramentas para trás nesta última semana após avistarem uma silhueta escura observando a casa à distância.
+
+     Segundo os relatos recolhidos antes do fechamento da estrada, a aparição parece recuar e se dissolver na névoa quando encarada diretamente na penumbra. Contudo, os dois vigias que insistiram em manter suas lanternas apontadas sobre o vulto afirmaram que o feixe começou a falhar segundos antes de a figura avançar contra eles.
+
+     Autoridades locais recomendam: ao cair da tarde, evite permanecer de costas para o campo aberto por muito tempo, apague a lanterna caso ela comece a tremer diante do vulto e busque abrigo fechado sem luz caso seja perseguido."
+
+3. `documento_rondante.tscn` (`documento_id = &"diario_celeiro"`)
+   - Prompt: `"[E] Ler Anotações do Celeiro"`
+   - Título: `"Anotações do Celeiro"`
+   - Subtítulo: `"REGISTRO DE VIGIA — ENCONTRADO PERTO DO PORTÃO"`
+   - Texto Literal:
+     "RELATÓRIO SOBRE A CRIATURA QUE RONDA O TERRENO:
+
+     1. Ela não enxerga bem à distância, mas ouve tudo. Correr, bater portas ou errar o conserto das bombas atrai sua atenção imediatamente para o local do barulho.
+
+     2. Costuma parar nas quinas do celeiro e do silo para espiar antes de avançar. Se ouvir passos pesados se aproximando, apague a lanterna e entre em um armário ou abrigo sem fazer ruído.
+
+     3. Se ficar encurralado, aponte o feixe direto nos olhos dela por um instante para deixá-la desnorteada — mas lembre-se: usar luz demais desperta a outra sombra."
+
+
+================================================================================
+3. INVENTÁRIO DE TEXTOS SOLTOS / RESÍDUOS / CONTEÚDO DESCONECTADO NO CÓDIGO
+================================================================================
+
+Abaixo estão todos os textos, tasks antigas, sistemas desativados ou duplicidades
+encontrados nos scripts que NÃO fazem parte do fluxo ativo principal do Modo História:
+
+3.1. MECÂNICA DE RASTROS / MISTÉRIO DESATIVADA (`GerenciadorMisterio.gd` e `RastroInvestigativo.gd`):
+- Ambos permanecem no projeto apenas como base estrutural/legado; `preparar_ciclo_dia()` e
+  `preparar_anomalia_madrugada()` foram esvaziados e `obter_total_pistas_catalogo()` retorna `0`.
+- Catálogo literal de pistas ainda presente no arquivo `scripts/core/gerenciador_misterio.gd`:
+  1. `anomalia_cerca_fio`:
+     - Título: `"Fio amarrado na cerca"` (setor `"cerca oeste"`)
+     - Descrição: `"Um pedaço de barbante vermelho foi amarrado na madeira — igual à velha sinalização do setor norte."`
+     - Pensamento: `"Alguém marcou esta cerca há pouco tempo. A madeira ainda cheira a sereno."`
+  2. `anomalia_caixa_eco`:
+     - Título: `"Marcas junto à caixa d'água"` (setor `"caixa d'água"`)
+     - Descrição: `"A terra ao redor da base está remexida, como se alguém tivesse ficado parado olhando para a casa."`
+     - Pensamento: `"Dá para ver a janela da sala perfeitamente daqui."`
+  3. `anomalia_lavoura_clareira`:
+     - Título: `"Trilha no milharal"` (setor `"lavoura"`)
+     - Descrição: `"Algumas hastes foram dobradas para o mesmo lado, formando uma passagem silenciosa rumo à borda do campo."`
+     - Pensamento: `"Não foi o vento... As folhas foram afastadas com cuidado."`
+  4. `anomalia_paiol_lista`:
+     - Título: `"Riscos de giz no paiol"` (setor `"paiol"`)
+     - Descrição: `"No batente do paiol há marcas de giz contando os dias — uma delas foi apagada às pressas."`
+     - Pensamento: `"É a minha letra... mas eu não lembro de ter trazido giz até aqui."`
+  5. `anomalia_cepo_cinzas`:
+     - Título: `"Papel queimado no cepo"` (setor `"cepo de lenha"`)
+     - Descrição: `"Cinzas frias entre lascas de madeira. Só restou uma palavra legível: 'Vale'."`
+     - Pensamento: `"Antes de fecharem a estrada, alguém tentou apagar os registros da fazenda."`
+  6. `anomalia_aboboras_sinal`:
+     - Título: `"Receptor antigo na horta"` (setor `"plantação de abóboras"`)
+     - Descrição: `"Metade de um rádio portátil coberto de terra fofa. O dial está travado na frequência da casa."`
+     - Pensamento: `"A transmissão da madrugada não vinha da cidade... estava aqui perto."`
+  7. `ANOMALIA_MADRUGADA` (`madrugada_pegadas`):
+     - Título: `"Pegadas na soleira"` (setor `"varanda da casa"`)
+     - Descrição: `"Marcas de barro úmido próximas à soleira da porta desaparecem na direção da cerca."`
+     - Pensamento: `"Marcas de barro perto da entrada... mas a fechadura continua intacta. Só pode ter sido algum animal."`
+- Rótulos de lucidez em `GerenciadorMisterio.obter_rotulo_lucidez()`: `"Lúcida"`, `"Estável"`, `"Turva"`.
+- Em `RastroInvestigativo.gd`:
+  * Prompt padrão: `"Inspecionar rastro"`
+  * Descrição padrão: `"Pegadas fundas na terra úmida seguindo em direção à cerca."`
+
+3.2. TASKS ANTIGAS / PROTOTIPAÇÃO LEGADA (DESCONECTADAS DA FILA PRINCIPAL):
+- `scripts/core/gerenciador_de_tarefas.gd` (`GerenciadorTarefas`):
+  * `"regar_horta"`: nome `"Regar a horta"`, `total: 3`
+  * `"alimentar_gado"`: nome `"Alimentar os animais"`, `total: 1`
+  * Mensagem ao concluir tudo: `"Todas as tarefas detalhadas foram concluídas!"`
+  * Este nó ainda é referenciado em `scenes/levels/world.tscn`, porém as tarefas ativas
+    são geridas diretamente por `GameManager.gd` (`tarefas_dia_1` e `tarefas_dia_2`).
+- `scripts/interactables/cocho_cavalo.gd` (`CochoCavalo`):
+  * `id_tarefa = "alimentar_gado"` (em vez de `"abastecer_comedouro"`), `nome_exibicao = "Alimentar animais"`, prompt `"Alimentar Animais"`.
+  * Prints: `"Os animais já foram alimentados hoje."` / `"Animais alimentados com sucesso."`
+  * `GameManager.NOMES_TAREFAS_PADRAO` ainda mantém `"alimentar_gado": "Alimentar animais"`.
+- `scripts/interactables/tarefa_interativa.gd` (`TarefaInterativa`) e `plantacao_aboboras_tarefa.gd`:
+  * `TarefaInterativa` contém referências antigas a IDs não presentes em `tarefas_dia_1`/`tarefas_dia_2`:
+    `"podar_cerca"` e `"consertar_bomba"`, além do fallback `"Regar a horta"`.
+  * `plantacao_aboboras_tarefa.gd` estende `TarefaInterativa` com `id_tarefa = "regar_horta"` e
+    `nome_exibicao = "Regar as plantas"`, coexistindo com a versão moderna multi-etapas `PlantacaoRegar.gd`.
+- `Radio._gerar_boletim_endless` (Dia 5+ Modelo D):
+  * Cita `"Priorize horta, cocho, bomba e caixa d'água."`, aludindo a esse conjunto antigo de tarefas.
+
+3.3. TEXTOS DE GAME OVER DESATIVADOS (`TelaGameOver.gd` + `GameManager.gd`):
+- `GameManager.disparar_game_over()` está comentado/desativado (retorna `{}`), então a tela abaixo nunca abre no fluxo atual:
+  * Tag: `"REGISTRO DE ÓBITO  //  FAZENDA ISOLADA"`
+  * Título: `"VOCÊ FOI ALCANÇADO"`
+  * Causa: `"Capturado por: %s"` (padrão `"Criatura Noturna"`)
+  * Resumo: `"Dia alcançado: %d\nNoites sobrevividas: %d\nTarefas concluídas na rodada: %d"`
+  * Botões: `"TENTAR NOVAMENTE"`, `"MENU PRINCIPAL"`.
+
+3.4. INCONSISTÊNCIAS E DUPLICIDADES MENORES NO CÓDIGO ATIVO:
+- Ramo `match` duplicado em `GameManager.concluir_tarefa()` (linhas 1193 e 1201):
+  * `"regar_horta"` aparece duas vezes no mesmo `match id_efetivo`. Em GDScript o primeiro
+    ramo (`msg_p = "Plantas regadas."`) é executado e o segundo (`msg_p = ""`) nunca é atingido;
+    além disso `PlantacaoRegar.gd` já chama `_exibir_pensamento("Plantas regadas.")` antes,
+    fazendo `mostrar_pensamento` filtrar a repetição por cooldown ou reexibir caso passe do intervalo.
+- Pensamento em `GameManager.concluir_tarefa()` para `"construir_janela"` e `"montar_armadilha_urso"`:
+  * Ambos estão explicitamente com `msg_p = ""` porque os scripts `JanelaAberta.gd` e
+    `PontoArmadilhaUrso.gd` disparam pensamentos próprios completos imediatamente antes.
+- Branches de HUD sequencial legado para tarefas do Dia 2 em `GameManager.atualizar_hud()` (linhas 1270–1295):
+  * Existem mensagens exclusivas para quando `exigir_ordem_tarefas` fosse sequencial no Dia 2
+    (ex: `"Pegue o trigo colhido do dia anterior para alimentar os animais."`,
+    `"Pegue tábuas de madeira no paiol para fechar a janela aberta da casa."`,
+    `"Pegue a armadilha de urso no paiol para proteger o terreno."`,
+    `"Pegue o machado no paiol para cortar lenha."`,
+    `"Corte lenha no cepo do quintal."`,
+    `"Pegue lenha no quintal para acender a lareira."`).
+  * Como `tarefas_em_ordem_livre()` agora sempre retorna `true` para `dia_atual >= 2`, esses
+    ramos do `else` não são alcançados durante uma partida normal do Dia 2.
+- Mensagens de fallback em `HUD._on_noite_sobrevivida`:
+  * Banner `"NOITE %d SOBREVIVIDA  •  NOITES: %d"` — suprimido explicitamente durante
+    `em_pesadelo` e `evento_madrugada_ativo`, aparecendo apenas após noites regulares (ex: Dia 3+).
+- Condicional de modo demo no `GameManager`:
+  * String `"Fim da Demo — Dia 1 Concluído."` exibida apenas se a flag de inspetor
+    `modo_apenas_dia_1 = true`.
+- Mensagens exclusivas de Debug / Modo Sandbox:
+  * `"Ferramentas e itens adicionados ao inventário (Debug)."` (`Player.gd`)
+  * `"Queda de energia ativada (Debug)."` / `"Energia restaurada (Debug)."` (`GameManager.gd`)
+  * `"DEBUG  •  [F1] Menu  |  [V] Voar: ..."` (`HUD.gd`)
+  * `"» Vigília (%ds): observe a janela ou os fusíveis."` (`PainelListaTarefas.gd`, se `exigir_conclusao_vigilia_para_dormir = true`, atualmente `false`).

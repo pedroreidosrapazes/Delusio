@@ -5,6 +5,9 @@ extends Control
 ## Posicionada na parte inferior central do HUD com ajuste automático ao texto,
 ## opacidade baseada em proximidade 3D e fade-out após o término do boletim.
 
+signal legenda_iniciada()
+signal legenda_encerrada()
+
 const MARGEM_INFERIOR_ACIMA_HOTBAR: int = 148
 const ESPACAMENTO_ACIMA_HOTBAR: int = 16
 
@@ -23,6 +26,7 @@ var _fator_proximidade: float = 1.0
 var _alpha_estado: float = 0.0
 var _transmissao_ativa: bool = false
 var _legenda_temporaria_global: bool = false
+var _estava_visivel_antes: bool = false
 var _timer_ocultar: Timer
 var _tween_fade: Tween
 
@@ -190,6 +194,9 @@ func _ao_iniciar_transmissao(_dia: int) -> void:
 func _ao_iniciar_programacao_musical() -> void:
 	if _transmissao_ativa:
 		return
+	var pai_hud := get_parent()
+	if pai_hud != null and ("exibindo_mensagem" in pai_hud) and bool(pai_hud.get("exibindo_mensagem")):
+		return
 	exibir_legenda_temporaria_global("Rádio: ♪", 3.5)
 
 
@@ -247,6 +254,7 @@ func _ao_alterar_proximidade(fator_visibilidade: float) -> void:
 func _ao_finalizar_transmissao() -> void:
 	_transmissao_ativa = false
 	if _timer_ocultar:
+		_timer_ocultar.stop()
 		_timer_ocultar.wait_time = maxf(0.1, atraso_ocultar_fim_s)
 		_timer_ocultar.start()
 
@@ -256,6 +264,7 @@ func _ao_expirar_ocultar() -> void:
 		return
 	if _tween_fade and _tween_fade.is_valid():
 		_tween_fade.kill()
+		_tween_fade = null
 
 	_tween_fade = create_tween()
 	_tween_fade.tween_method(_definir_alpha_estado, _alpha_estado, 0.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -287,13 +296,24 @@ func _aplicar_visibilidade_imediata(alpha: float) -> void:
 	_atualizar_opacidade_final()
 
 
+func esta_exibindo_legenda_visivel() -> bool:
+	return _painel_legenda != null and _painel_legenda.visible and _alpha_estado > 0.01
+
+
 func _atualizar_opacidade_final() -> void:
 	if _painel_legenda == null:
 		return
 	var prox_efetiva := 1.0 if _legenda_temporaria_global else _fator_proximidade
 	var opacidade := clampf(_alpha_estado * prox_efetiva, 0.0, 1.0)
 	_painel_legenda.modulate.a = opacidade
-	_painel_legenda.visible = opacidade > 0.01
+	var visivel_agora := opacidade > 0.01
+	_painel_legenda.visible = visivel_agora
+	if visivel_agora != _estava_visivel_antes:
+		_estava_visivel_antes = visivel_agora
+		if visivel_agora:
+			legenda_iniciada.emit()
+		else:
+			legenda_encerrada.emit()
 
 
 func _ajustar_largura_caixa(texto_puro: String) -> void:

@@ -49,6 +49,7 @@ var _luz_lanterna_acesa: bool = false
 @export var label_aviso: Label
 
 const CENA_BALDE_MAO: PackedScene = preload("res://assets/props/balde/balde_dread_fields.glb")
+const CENA_ARMADILHA_MAO: PackedScene = preload("res://assets/armadilha de urso/armadilha_urso_dread_fields.glb")
 const TEX_TRIGO_COLHIDO: Texture2D = preload("res://assets/props/celeiro/tex_trigo_colhido_dread.png")
 const TEX_MADEIRA_TABUAS: Texture2D = preload("res://assets/props/celeiro/tex_madeira_baia_dread.png")
 
@@ -58,10 +59,12 @@ var tem_balde: bool = false
 var balde_cheio: bool = false
 var tem_trigo: bool = false
 var tem_tabuas: bool = false
+var tem_armadilha: bool = false
 var _foice_mao: Node3D = null
 var _balde_mao: Node3D = null
 var _trigo_mao: Node3D = null
 var _tabuas_mao: Node3D = null
+var _armadilha_mao: Node3D = null
 var _tween_foice: Tween = null
 var _tween_aviso: Tween = null
 var _rot_foice_base: Vector3 = Vector3(-0.18, 0.25, 0.15)
@@ -90,6 +93,8 @@ const ANGULO_LANTERNA_PADRAO: float = 54.0
 const ATENUACAO_DISTANCIA_LANTERNA: float = 0.72
 const ATENUACAO_ANGULO_LANTERNA: float = 0.70
 var _energia_base_lanterna: float = 4.8
+var fator_interferencia_lanterna_externo: float = 1.0
+var _lanterna_bloqueada_temporariamente: bool = false
 var luz_preenchimento_lanterna: OmniLight3D = null
 
 var tempo_balanco: float = 0.0
@@ -395,6 +400,10 @@ func definir_lanterna_desbloqueada(desbloqueada: bool, selecionar_automaticament
 func alternar_lanterna() -> void:
 	if not lanterna_desbloqueada:
 		return
+	if _lanterna_bloqueada_temporariamente:
+		if is_inside_tree():
+			BancoAudioDelusio.tocar_2d(self, &"lanterna_bloqueada", -4.0, 0.03)
+		return
 	if not _lanterna_equipada:
 		if _slots_hotbar[0]["id"] == &"lanterna":
 			selecionar_slot(0)
@@ -646,7 +655,7 @@ func _aplicar_configuracao_lanterna() -> void:
 	if luz_lanterna == null:
 		return
 	luz_lanterna.light_color = COR_LANTERNA_PADRAO
-	luz_lanterna.light_energy = _energia_base_lanterna
+	luz_lanterna.light_energy = _energia_base_lanterna * clampf(fator_interferencia_lanterna_externo, 0.0, 1.5)
 	luz_lanterna.spot_range = ALCANCE_LANTERNA_PADRAO
 	luz_lanterna.spot_angle = ANGULO_LANTERNA_PADRAO
 	luz_lanterna.spot_attenuation = ATENUACAO_DISTANCIA_LANTERNA
@@ -687,7 +696,33 @@ func _processar_instabilidade_lanterna(delta: float) -> void:
 	if luz_lanterna == null or not is_instance_valid(luz_lanterna) or not _lanterna_equipada or not _luz_lanterna_acesa:
 		return
 
-	luz_lanterna.light_energy = _energia_base_lanterna
+	var fator := clampf(fator_interferencia_lanterna_externo, 0.0, 1.5)
+	luz_lanterna.light_energy = _energia_base_lanterna * fator
+	if luz_preenchimento_lanterna != null and is_instance_valid(luz_preenchimento_lanterna):
+		luz_preenchimento_lanterna.light_energy = 0.45 * fator
+
+
+func definir_interferencia_lanterna(fator: float) -> void:
+	fator_interferencia_lanterna_externo = clampf(fator, 0.0, 1.5)
+	if luz_lanterna != null and is_instance_valid(luz_lanterna) and _lanterna_equipada and _luz_lanterna_acesa:
+		luz_lanterna.light_energy = _energia_base_lanterna * fator_interferencia_lanterna_externo
+	if luz_preenchimento_lanterna != null and is_instance_valid(luz_preenchimento_lanterna):
+		luz_preenchimento_lanterna.light_energy = 0.45 * fator_interferencia_lanterna_externo
+
+
+func forcar_apagar_lanterna(bloquear_religar: bool = false, tocar_sfx: bool = true) -> void:
+	_lanterna_bloqueada_temporariamente = bloquear_religar
+	if _luz_lanterna_acesa:
+		_luz_lanterna_acesa = false
+		_atualizar_aparencia_lanterna()
+		if tocar_sfx and is_inside_tree():
+			BancoAudioDelusio.tocar_2d(self, &"lanterna_desligar", -4.0, 0.04)
+		lanterna_estado_alterado.emit(false)
+
+
+func desbloquear_interferencia_lanterna() -> void:
+	_lanterna_bloqueada_temporariamente = false
+	definir_interferencia_lanterna(1.0)
 
 
 func tentar_interagir() -> void:
@@ -1054,6 +1089,41 @@ func _garantir_tabuas_visual() -> Node3D:
 	return _tabuas_mao
 
 
+## Exibe ou oculta a armadilha de urso carregada na lateral inferior da câmera.
+func definir_armadilha_visual(segurando: bool) -> void:
+	tem_armadilha = segurando
+	var armadilha := _garantir_armadilha_visual()
+	if armadilha != null:
+		armadilha.visible = tem_armadilha
+
+
+func _garantir_armadilha_visual() -> Node3D:
+	if camera == null:
+		return null
+	if _armadilha_mao != null and is_instance_valid(_armadilha_mao):
+		return _armadilha_mao
+	_armadilha_mao = camera.get_node_or_null("ArmadilhaMao") as Node3D
+	if _armadilha_mao == null:
+		var inst := CENA_ARMADILHA_MAO.instantiate() as Node3D
+		if inst == null:
+			return null
+		inst.name = "ArmadilhaMao"
+		inst.position = Vector3(-0.30, -0.32, -0.46)
+		inst.rotation_degrees = Vector3(24.0, 28.0, -18.0)
+		inst.scale = Vector3(0.62, 0.62, 0.62)
+		var mand_esq := inst.find_child("Mandibula_Esq", true, false) as Node3D
+		var mand_dir := inst.find_child("Mandibula_Dir", true, false) as Node3D
+		if mand_esq != null:
+			mand_esq.rotation_degrees = Vector3(-82.0, 0.0, 0.0)
+		if mand_dir != null:
+			mand_dir.rotation_degrees = Vector3(82.0, 0.0, 0.0)
+		inst.visible = false
+		camera.add_child(inst)
+		_armadilha_mao = inst
+		_aplicar_materiais_balde_dread(_armadilha_mao)
+	return _armadilha_mao
+
+
 func _tentar_rachar_lenha_mirando() -> bool:
 	if raycast == null:
 		return false
@@ -1072,6 +1142,8 @@ func _tentar_rachar_lenha_mirando() -> bool:
 
 
 func _tentar_rocar_plantacao() -> bool:
+	if GameManager.instance != null and GameManager.instance.dia_atual != 1:
+		return false
 	if camera == null or get_tree() == null:
 		return false
 	var plantacoes := get_tree().get_nodes_in_group("plantacoes_cortaveis")

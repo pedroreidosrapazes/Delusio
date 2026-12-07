@@ -53,6 +53,10 @@
 [ext_resource type="PackedScene" path="res://scenes/props/comedouro_animais.tscn" id="60_comedouro_animais"]
 [ext_resource type="PackedScene" path="res://scenes/props/tabuas_paiol.tscn" id="61_tabuas_paiol"]
 [ext_resource type="PackedScene" path="res://scenes/props/janela_aberta.tscn" id="62_janela_aberta"]
+[ext_resource type="PackedScene" path="res://scenes/props/armadilha_paiol.tscn" id="63_armadilha_paiol"]
+[ext_resource type="PackedScene" path="res://scenes/props/ponto_armadilha_urso.tscn" id="64_ponto_armadilha"]
+[ext_resource type="Script" path="res://scripts/core/controlador_madrugada_dia2.gd" id="65_ctrl_madrugada_dia2"]
+[ext_resource type="AudioStream" path="res://assets/audio/D&D Traps  Bear Trap Sound Effect - RPG Audio Vault.mp3" id="66_som_armadilha_disparo"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.34
@@ -144,6 +148,12 @@ texture_filter = 0
 material = SubResource("StandardMaterial3D_mancha_lama")
 size = Vector2(2.3, 1.55)
 
+[sub_resource type="BoxShape3D" id="BoxShape3D_zona_sala_madrugada"]
+size = Vector3(5.4, 2.0, 2.4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_zona_esconderijo_madrugada"]
+size = Vector3(2.4, 2.0, 1.8)
+
 [node name="World" type="Node3D" unique_id=1853283299]
 editable_instances = PackedStringArray("Cenario_ideia (1)")
 
@@ -155,6 +165,12 @@ camera_player = NodePath("../CharacterBody3D/Camera3D")
 environment_noite = NodePath("../WorldEnvironment")
 radio = NodePath("../Casa _final-col/radio/StaticBody3D")
 raio_localizador = NodePath("../RaioLocalizador")
+
+[node name="ControladorMadrugadaDia2" type="Node" parent="." unique_id=1984726710 node_paths=PackedStringArray("zona_sala_madrugada", "zona_esconderijo_madrugada")]
+script = ExtResource("65_ctrl_madrugada_dia2")
+som_armadilha_disparo = ExtResource("66_som_armadilha_disparo")
+zona_sala_madrugada = NodePath("../Casa _final-col/ZonaSalaMadrugada")
+zona_esconderijo_madrugada = NodePath("../Casa _final-col/ZonaEsconderijoMadrugada")
 
 [node name="CharacterBody3D" type="CharacterBody3D" parent="." unique_id=1632349647 node_paths=PackedStringArray("reticula") groups=["player"]]
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 25.456417, 0.62, 7.1958256)
@@ -270,6 +286,24 @@ transform = Transform3D(0.548, 0, 0, 0, 0.548, 0, 0, 0, 0.548, -0.9999552, 0, -2
 [node name="JanelaAberta" parent="Casa _final-col" unique_id=1984726705 instance=ExtResource("62_janela_aberta")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.091, 0.984, -2.05)
 
+[node name="ZonaSalaMadrugada" type="Area3D" parent="Casa _final-col" unique_id=1984726711]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, -0.8)
+collision_layer = 0
+collision_mask = 4294967295
+monitorable = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Casa _final-col/ZonaSalaMadrugada" unique_id=1984726712]
+shape = SubResource("BoxShape3D_zona_sala_madrugada")
+
+[node name="ZonaEsconderijoMadrugada" type="Area3D" parent="Casa _final-col" unique_id=1984726713]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6, 0.7, 1.6)
+collision_layer = 0
+collision_mask = 4294967295
+monitorable = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Casa _final-col/ZonaEsconderijoMadrugada" unique_id=1984726714]
+shape = SubResource("BoxShape3D_zona_esconderijo_madrugada")
+
 [node name="caixa_da_agua" parent="." unique_id=1701788918 instance=ExtResource("20_caixa")]
 transform = Transform3D(-0.033778448, 0, 0.5439522, 0, 0.545, 0, -0.5439522, 0, -0.033778448, 46.641285, 0.47479892, 6.922632)
 
@@ -330,11 +364,18 @@ transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, 
 [node name="TabuasPaiol" parent="paiol" unique_id=1984726704 instance=ExtResource("61_tabuas_paiol")]
 transform = Transform3D(0.978148, 0, 0.207912, 0, 1, 0, -0.207912, 0, 0.978148, -1.15, 0.29, -1.95)
 
+[node name="ArmadilhaPaiol" parent="paiol" unique_id=1984726706 instance=ExtResource("63_armadilha_paiol")]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 0.45, 0.29, 1.55)
+som_pegar = ExtResource("43_som_pegar_ferramenta")
+
 [node name="plantacao_aboboras" parent="." unique_id=53389048 instance=ExtResource("19_btahq")]
 transform = Transform3D(-1.5719545, 0, 1.6789753, 0, 2.3, 0, -1.6789753, 0, -1.5719545, 49.736843, 0.61059433, 62.322594)
 
 [node name="CercaQuebrada" parent="." unique_id=1065991417 instance=ExtResource("31_cerca_quebrada")]
 transform = Transform3D(0.033181593, 0, -0.9994493, 0, 1, 0, 0.9994493, 0, 0.033181593, -23.133472, 0.571, 26.143261)
+
+[node name="PontoArmadilhaUrso" parent="." unique_id=1984726707 instance=ExtResource("64_ponto_armadilha")]
+transform = Transform3D(0.939693, 0, 0.34202, 0, 1, 0, -0.34202, 0, 0.939693, 26.2, 0.562, 13.8)
 
 [node name="LayoutMapaFase1" type="Node3D" parent="." unique_id=1004688417]
 

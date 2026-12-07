@@ -158,9 +158,31 @@ func _construir_interface() -> void:
 	scroll.add_child(conteudo)
 
 	_construir_secao_horario(conteudo)
+	_construir_secao_eventos_narrativos(conteudo)
 	_construir_secao_movimentacao(conteudo)
 	_construir_secao_teleporte(conteudo)
 	_construir_secao_mecanicas(conteudo)
+
+
+func _construir_secao_eventos_narrativos(pai: VBoxContainer) -> void:
+	pai.add_child(_criar_subtitulo("TESTE DE EVENTOS NARRATIVOS"))
+
+	var grid_eventos := GridContainer.new()
+	grid_eventos.columns = 2
+	grid_eventos.add_theme_constant_override("h_separation", 6)
+	grid_eventos.add_theme_constant_override("v_separation", 6)
+	pai.add_child(grid_eventos)
+
+	var eventos: Array[Dictionary] = [
+		{"txt": "Testar Pesadelo 1 [F6]", "fn": _acao_testar_pesadelo},
+		{"txt": "Testar Madrugada 1 (Porta Aberta) [F7]", "fn": _acao_testar_madrugada_1},
+		{"txt": "Testar Madrugada 2 (Terror em 3 Atos) [F8]", "fn": _acao_testar_madrugada_2},
+		{"txt": "Ir para Dia 3 (Manhã) [F9]", "fn": _acao_ir_para_dia_3},
+	]
+	for ev in eventos:
+		var btn := _criar_botao(str(ev["txt"]), ev["fn"] as Callable)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid_eventos.add_child(btn)
 
 
 func _construir_secao_horario(pai: VBoxContainer) -> void:
@@ -378,12 +400,10 @@ func _construir_secao_mecanicas(pai: VBoxContainer) -> void:
 		{"txt": "Acender Lareira", "fn": func() -> void: _executar_gm("debug_definir_lareira_acesa", [true])},
 		{"txt": "Apagar Lareira", "fn": func() -> void: _executar_gm("debug_definir_lareira_acesa", [false])},
 		{"txt": "Alternar Queda de Energia", "fn": func() -> void: _executar_gm("debug_alternar_queda_energia", [])},
-		{"txt": "Gerar Anomalias/Rastros", "fn": func() -> void: _executar_gm("debug_gerar_anomalias_dia", [])},
 		{"txt": "Abrir Pílulas [P]", "fn": _acao_abrir_pilulas},
 		{"txt": "Rádio: Boletim do Dia", "fn": _acao_radio_boletim},
 		{"txt": "Rádio: Música", "fn": _acao_radio_musica},
 		{"txt": "Rádio: Estática Noturna", "fn": _acao_radio_estatica},
-		{"txt": "Testar Cena Pesadelo", "fn": _acao_testar_pesadelo},
 		{"txt": "Testar Intro Dia 1", "fn": _acao_testar_intro}
 	]
 
@@ -426,7 +446,22 @@ func _acao_radio_estatica() -> void:
 
 func _acao_testar_pesadelo() -> void:
 	fechar()
-	_executar_gm("debug_testar_pesadelo", [])
+	_executar_gm("debug_disparar_pesadelo_1", [])
+
+
+func _acao_testar_madrugada_1() -> void:
+	fechar()
+	_executar_gm("debug_disparar_madrugada_1", [])
+
+
+func _acao_testar_madrugada_2() -> void:
+	fechar()
+	_executar_gm("debug_disparar_madrugada_2", [])
+
+
+func _acao_ir_para_dia_3() -> void:
+	fechar()
+	_executar_gm("debug_ir_para_dia_3", [])
 
 
 func _acao_testar_intro() -> void:

@@ -17,9 +17,35 @@ func _ready() -> void:
 
 	if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
 		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
+	resetar_tarefa()
 
 
 func interagir(jogador: Node3D = null) -> void:
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	if dia == 3:
+		if not pode_interagir():
+			return
+		var gerente := GameManager.instance
+		if gerente != null and not gerente.verificar_permissao_tarefa("limpar_ferramentas_poco", true):
+			return
+		if gerente != null and gerente.ferramentas_lavadas:
+			return
+		if gerente == null or not gerente.jogador_com_ferramentas_sujas:
+			_exibir_pensamento("O poço velho... Preciso pegar as ferramentas sujas no paiol primeiro.", 3.5)
+			return
+		gerente.ferramentas_lavadas = true
+		gerente.jogador_com_ferramentas_sujas = false
+		_animar_poco()
+		_tocar_som_agua()
+		var pai_fx := get_parent() if get_parent() != null else self
+		FabricaParticulasDelusio.disparar_burst_tarefa(pai_fx, &"agua", global_position + Vector3(0.0, 0.9, 0.0))
+		_exibir_pensamento("A água ficou toda turva... Preciso tirar isso da minha vista.", 4.2)
+		gerente.concluir_tarefa("limpar_ferramentas_poco")
+		interagiu.emit(_resolver_player(jogador))
+		return
+
+	if dia != 1:
+		return
 	if not pode_interagir():
 		return
 
@@ -60,7 +86,13 @@ func interagir(jogador: Node3D = null) -> void:
 
 
 func resetar_tarefa() -> void:
-	interacao_ativa = true
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	var ativa_no_dia := (dia == 1 or dia == 3)
+	prompt_interacao = "Lavar ferramentas no poço" if dia == 3 else "Encher Balde"
+	interacao_ativa = ativa_no_dia
+	for child in find_children("*", "CollisionShape3D", true, false):
+		if child is CollisionShape3D:
+			(child as CollisionShape3D).disabled = not ativa_no_dia
 	if _tween_poco != null and _tween_poco.is_valid():
 		_tween_poco.kill()
 

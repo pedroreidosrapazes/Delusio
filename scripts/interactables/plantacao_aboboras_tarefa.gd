@@ -23,9 +23,12 @@ func _ready() -> void:
 
 	if GameManager.instance and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
 		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
+	_ao_iniciar_novo_dia(GameManager.instance.dia_atual if GameManager.instance != null else 1)
 
 
 func _executar_interacao(_jogador: Node3D) -> void:
+	if GameManager.instance != null and GameManager.instance.dia_atual != 1:
+		return
 	if concluida:
 		print("Você já concluiu esta tarefa hoje: ", nome_exibicao)
 		return
@@ -63,15 +66,22 @@ func _iniciar_animacao_temporaria() -> void:
 	_definir_animacao_regar_ativa(false)
 
 
-func _ao_iniciar_novo_dia(_dia: int) -> void:
+func _ao_iniciar_novo_dia(dia: int) -> void:
 	_token_animacao += 1
-	concluida = false
-	interacao_ativa = true
+	var ativa_dia_1 := dia == 1
+	if ativa_dia_1:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+	concluida = not ativa_dia_1
+	interacao_ativa = ativa_dia_1
 	_definir_animacao_regar_ativa(false)
 
 	for child in find_children("*", "CollisionShape3D"):
 		if child is CollisionShape3D:
-			child.disabled = false
+			child.disabled = not ativa_dia_1
 
 
 func _definir_animacao_regar_ativa(ativa: bool) -> void:

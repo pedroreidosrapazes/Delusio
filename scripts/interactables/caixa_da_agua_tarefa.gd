@@ -44,6 +44,7 @@ func _ready() -> void:
 
 	if GameManager.instance and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
 		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
+	_ao_iniciar_novo_dia(GameManager.instance.dia_atual if GameManager.instance != null else 1)
 
 
 func _exit_tree() -> void:
@@ -57,6 +58,8 @@ func pode_interagir() -> bool:
 
 
 func interagir(jogador: Node3D = null) -> void:
+	if GameManager.instance != null and GameManager.instance.dia_atual != 1:
+		return
 	if not pode_interagir():
 		return
 	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
@@ -100,11 +103,23 @@ func _executar_interacao(jogador: Node3D) -> void:
 			manager.concluir_tarefa(id_tarefa)
 
 
-func _ao_iniciar_novo_dia(_dia: int) -> void:
-	concluida = false
-	interacao_ativa = true
-	_definir_colisao_ativa(true)
-	_aplicar_estado_visual(false)
+func resetar_tarefa() -> void:
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	_ao_iniciar_novo_dia(dia)
+
+
+func _ao_iniciar_novo_dia(dia: int) -> void:
+	var ativa_dia_1 := dia == 1
+	if ativa_dia_1:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+	concluida = not ativa_dia_1
+	interacao_ativa = ativa_dia_1
+	_definir_colisao_ativa(ativa_dia_1)
+	_aplicar_estado_visual(not ativa_dia_1)
 
 
 func _definir_colisao_ativa(ativa: bool) -> void:

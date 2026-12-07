@@ -52,9 +52,7 @@ func interagir(jogador: Node3D = null) -> void:
 	if GameManager.instance != null:
 		if GameManager.instance.dia_atual < 2:
 			return
-		if not GameManager.instance.verificar_permissao_tarefa(id_tarefa, false):
-			GameManager.instance.mostrar_pensamento("Melhor seguir a ordem das tarefas.", 3.0)
-			GameManager.instance.status_temporario.emit("Melhor seguir a ordem das tarefas.")
+		if not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
 			return
 
 	var ja_com_tabuas := jogador_com_tabuas or (GameManager.instance != null and GameManager.instance.jogador_com_tabuas)
@@ -102,7 +100,7 @@ func _ao_iniciar_novo_dia(dia: int) -> void:
 func _atualizar_disponibilidade_por_dia(dia: int) -> void:
 	jogador_com_tabuas = false
 	concluida = false
-	var disponivel := dia >= 2
+	var disponivel := dia == 2
 	if disponivel:
 		if not is_in_group("tarefas"):
 			add_to_group("tarefas")

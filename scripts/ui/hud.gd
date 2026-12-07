@@ -52,12 +52,22 @@ var _painel_debug: Control = null
 var _label_dica_debug: Label = null
 var _label_pensamento: Label = null
 var _tween_pensamento: Tween = null
+var _timer_pensamento: Timer = null
+var _fila_pensamentos: Array[Dictionary] = []
+var _texto_pensamento_atual: String = ""
+var exibindo_mensagem: bool = false
 var _label_dica_intro: Label = null
 var _tween_dica_intro: Tween = null
 var caderno_habilitado: bool = true
 var _pensamento_pendente_modal: Dictionary = {}
 var _token_status_temp: int = 0
 var _aguardando_banner_noite: bool = false
+var _painel_alerta_urgente: PanelContainer = null
+var _label_alerta_urgente: Label = null
+var _tween_alerta_urgente: Tween = null
+var _overlay_esconderijo_madrugada: ColorRect = null
+var _tween_vinheta_madrugada: Tween = null
+var _flash_estatica_madrugada: ColorRect = null
 var _tween_banner_noite: Tween = null
 var _corte_preto_jumpscare: ColorRect = null
 
@@ -190,6 +200,10 @@ func _criar_legenda_radio() -> void:
 		return
 	_legenda_radio = LEGENDA_RADIO_UI.new()
 	_legenda_radio.name = "LegendaRadioUI"
+	if _legenda_radio.has_signal("legenda_iniciada"):
+		_legenda_radio.legenda_iniciada.connect(_ao_radio_legenda_iniciada)
+	if _legenda_radio.has_signal("legenda_encerrada"):
+		_legenda_radio.legenda_encerrada.connect(_ao_radio_legenda_encerrada)
 	add_child(_legenda_radio)
 
 
@@ -458,7 +472,7 @@ func _atualizar_dica_debug() -> void:
 	var estado_voo := "ON" if (player != null and player.debug_voo_ativo) else "OFF"
 	if player != null and player.debug_voo_ativo and player.debug_noclip_ativo:
 		estado_voo = "NOCLIP"
-	_label_dica_debug.text = "DEBUG  •  [F1] Menu  |  [V] Voar: %s  |  [T] Horário  |  [N] Dia/Noite  |  [P] Pílulas" % estado_voo
+	_label_dica_debug.text = "DEBUG  •  [F1] Menu  |  [V] Voar: %s  |  [T] Horário  |  [N] Dia/Noite  |  [P] Pílulas  |  [F6-F9] Eventos" % estado_voo
 
 
 func _on_tempo_dia_atualizado(_restante: float, _total: float, _horario: int) -> void:
@@ -536,8 +550,8 @@ func _criar_label_dica_intro() -> void:
 	_label_dica_intro.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_label_dica_intro.offset_left = 140.0
 	_label_dica_intro.offset_right = -140.0
-	_label_dica_intro.offset_top = -196.0
-	_label_dica_intro.offset_bottom = -156.0
+	_label_dica_intro.offset_top = -236.0
+	_label_dica_intro.offset_bottom = -200.0
 	_label_dica_intro.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label_dica_intro.add_theme_font_size_override("font_size", 16)
 	_label_dica_intro.add_theme_color_override("font_color", Color(0.94, 0.92, 0.88, 1.0))
@@ -623,15 +637,43 @@ func _tem_modal_cursor_visivel() -> bool:
 
 
 func _ocultar_pensamento_imediato() -> void:
+	if _timer_pensamento != null and not _timer_pensamento.is_stopped():
+		_timer_pensamento.stop()
 	if _tween_pensamento != null and _tween_pensamento.is_valid():
 		_tween_pensamento.kill()
+		_tween_pensamento = null
 	if _label_pensamento != null:
 		_label_pensamento.modulate.a = 0.0
 		_label_pensamento.visible = false
+	_texto_pensamento_atual = ""
+	exibindo_mensagem = false
+
+
+func limpar_fila_pensamentos() -> void:
+	_fila_pensamentos.clear()
+	_pensamento_pendente_modal = {}
+	_ocultar_pensamento_imediato()
+
+
+func _radio_legenda_ativa() -> bool:
+	return _legenda_radio != null and _legenda_radio.has_method("esta_exibindo_legenda_visivel") and _legenda_radio.esta_exibindo_legenda_visivel()
+
+
+func _ao_radio_legenda_iniciada() -> void:
+	if _label_pensamento != null and _label_pensamento.visible and not _texto_pensamento_atual.is_empty():
+		var texto_interrompido := _texto_pensamento_atual
+		_ocultar_pensamento_imediato()
+		if _fila_pensamentos.is_empty() or str(_fila_pensamentos[0].get("texto", "")) != texto_interrompido:
+			_fila_pensamentos.push_front({"texto": texto_interrompido, "duracao": 3.0})
+
+
+func _ao_radio_legenda_encerrada() -> void:
+	_processar_fila_pensamentos()
 
 
 func _tentar_exibir_pensamento_pendente() -> void:
 	if _pensamento_pendente_modal.is_empty():
+		_processar_fila_pensamentos()
 		return
 	if _tem_modal_cursor_visivel():
 		return
@@ -652,19 +694,85 @@ func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
 	_criar_label_pensamento()
 	if _label_pensamento == null:
 		return
-	_label_pensamento.text = '"%s"' % texto
-	_label_pensamento.visible = true
-	if _tween_pensamento != null and _tween_pensamento.is_valid():
-		_tween_pensamento.kill()
+
 	if DisplayServer.get_name() == "headless":
+		_ocultar_pensamento_imediato()
+		_texto_pensamento_atual = texto
+		_label_pensamento.text = '"%s"' % texto
+		_label_pensamento.visible = true
 		_label_pensamento.modulate.a = 1.0
 		return
+
+	if exibindo_mensagem and texto == _texto_pensamento_atual:
+		return
+	if not _fila_pensamentos.is_empty() and str(_fila_pensamentos[-1].get("texto", "")) == texto:
+		return
+
+	if exibindo_mensagem or _radio_legenda_ativa():
+		if _fila_pensamentos.size() < 6:
+			_fila_pensamentos.append({"texto": texto, "duracao": duracao})
+		return
+
+	_exibir_pensamento_agora(texto, duracao)
+
+
+func _exibir_pensamento_agora(texto: String, duracao: float) -> void:
+	if _label_pensamento == null:
+		return
+	if _timer_pensamento == null:
+		_timer_pensamento = Timer.new()
+		_timer_pensamento.name = "TimerPensamentoHUD"
+		_timer_pensamento.one_shot = true
+		_timer_pensamento.timeout.connect(_ao_expirar_timer_pensamento)
+		add_child(_timer_pensamento)
+
+	_timer_pensamento.stop()
+	if _tween_pensamento != null and _tween_pensamento.is_valid():
+		_tween_pensamento.kill()
+		_tween_pensamento = null
+
+	exibindo_mensagem = true
+	_texto_pensamento_atual = texto
+	_label_pensamento.text = '"%s"' % texto
+	_label_pensamento.visible = true
 	_label_pensamento.modulate.a = 0.0
+
 	_tween_pensamento = create_tween()
-	_tween_pensamento.tween_property(_label_pensamento, "modulate:a", 1.0, 0.35)
-	_tween_pensamento.tween_interval(maxf(0.5, duracao))
-	_tween_pensamento.tween_property(_label_pensamento, "modulate:a", 0.0, 0.6)
-	_tween_pensamento.tween_callback(func(): _label_pensamento.visible = false)
+	_tween_pensamento.tween_property(_label_pensamento, "modulate:a", 1.0, 0.30)
+	_timer_pensamento.wait_time = maxf(0.5, duracao) + 0.30
+	_timer_pensamento.start()
+
+
+func _ao_expirar_timer_pensamento() -> void:
+	if _tween_pensamento != null and _tween_pensamento.is_valid():
+		_tween_pensamento.kill()
+		_tween_pensamento = null
+	if _label_pensamento == null:
+		exibindo_mensagem = false
+		_texto_pensamento_atual = ""
+		_processar_fila_pensamentos()
+		return
+	_tween_pensamento = create_tween()
+	_tween_pensamento.tween_property(_label_pensamento, "modulate:a", 0.0, 0.45)
+	_tween_pensamento.tween_callback(func() -> void:
+		if _label_pensamento != null:
+			_label_pensamento.visible = false
+		_texto_pensamento_atual = ""
+		exibindo_mensagem = false
+		_processar_fila_pensamentos()
+	)
+
+
+func _processar_fila_pensamentos() -> void:
+	if exibindo_mensagem or _radio_legenda_ativa() or _tem_modal_cursor_visivel():
+		return
+	if GameManager.instance != null and GameManager.instance.em_pesadelo:
+		_fila_pensamentos.clear()
+		return
+	if _fila_pensamentos.is_empty():
+		return
+	var proximo: Dictionary = _fila_pensamentos.pop_front()
+	_exibir_pensamento_agora(str(proximo.get("texto", "")), float(proximo.get("duracao", 3.0)))
 
 
 func obter_tela_game_over() -> TelaGameOver:
@@ -1273,6 +1381,11 @@ func _ao_noite_sobrevivida(dia_concluido: int, dias_sobr: int, _novo_rec: bool) 
 
 
 func _on_dia_iniciado(_dia: int) -> void:
+	limpar_fila_pensamentos()
+	definir_alerta_urgente_madrugada("", false)
+	definir_vinheta_esconderijo_madrugada(false)
+	if _painel_lista_tarefas != null:
+		_painel_lista_tarefas.atualizar_lista()
 	if GameManager.instance != null and GameManager.instance.jogo_encerrado:
 		return
 	if _tela_game_over != null:
@@ -1302,6 +1415,12 @@ func _atalhos_debug_ativos() -> bool:
 	if GameManager.modo_jogo_selecionado == GameManager.MODO_DEBUG:
 		return true
 	return permitir_atalhos_debug_em_historia and (OS.has_feature("editor") or OS.is_debug_build())
+
+
+func _eventos_debug_narrativos_ativos() -> bool:
+	if GameManager.instance != null and GameManager.instance.has_method("esta_em_modo_debug"):
+		return GameManager.instance.esta_em_modo_debug()
+	return GameManager.modo_jogo_selecionado == GameManager.MODO_DEBUG
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1350,3 +1469,171 @@ func _unhandled_input(event: InputEvent) -> void:
 				if GameManager.instance.gerenciador_medicamentos != null:
 					GameManager.instance.gerenciador_medicamentos.limpar_efeitos_diarios()
 				GameManager.instance.iniciar_novo_dia()
+		elif event.keycode == KEY_F6 and GameManager.instance and _eventos_debug_narrativos_ativos():
+			if _painel_debug != null and _painel_debug.visible:
+				_painel_debug.fechar()
+			GameManager.instance.debug_disparar_pesadelo_1()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F7 and GameManager.instance and _eventos_debug_narrativos_ativos():
+			if _painel_debug != null and _painel_debug.visible:
+				_painel_debug.fechar()
+			GameManager.instance.debug_disparar_madrugada_1()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F8 and GameManager.instance and _eventos_debug_narrativos_ativos():
+			if _painel_debug != null and _painel_debug.visible:
+				_painel_debug.fechar()
+			GameManager.instance.debug_disparar_madrugada_2()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F9 and GameManager.instance and _eventos_debug_narrativos_ativos():
+			if _painel_debug != null and _painel_debug.visible:
+				_painel_debug.fechar()
+			GameManager.instance.debug_ir_para_dia_3()
+			get_viewport().set_input_as_handled()
+
+
+func definir_alerta_urgente_madrugada(texto: String, ativo: bool) -> void:
+	if _tween_alerta_urgente != null and _tween_alerta_urgente.is_valid():
+		_tween_alerta_urgente.kill()
+		_tween_alerta_urgente = null
+
+	if not ativo or texto.is_empty():
+		if _painel_alerta_urgente != null:
+			_painel_alerta_urgente.visible = false
+		return
+
+	_garantir_alerta_urgente_madrugada()
+	if _painel_alerta_urgente == null or _label_alerta_urgente == null:
+		return
+
+	_label_alerta_urgente.text = texto
+	_painel_alerta_urgente.visible = true
+	_painel_alerta_urgente.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	if DisplayServer.get_name() != "headless":
+		_tween_alerta_urgente = create_tween().set_loops()
+		_tween_alerta_urgente.tween_property(_painel_alerta_urgente, "modulate:a", 0.72, 0.42).set_trans(Tween.TRANS_SINE)
+		_tween_alerta_urgente.tween_property(_painel_alerta_urgente, "modulate:a", 1.0, 0.42).set_trans(Tween.TRANS_SINE)
+
+
+func esta_alerta_urgente_madrugada_ativo() -> bool:
+	return _painel_alerta_urgente != null and _painel_alerta_urgente.visible
+
+
+func obter_texto_alerta_urgente_madrugada() -> String:
+	return _label_alerta_urgente.text if (_label_alerta_urgente != null and esta_alerta_urgente_madrugada_ativo()) else ""
+
+
+func _garantir_alerta_urgente_madrugada() -> void:
+	if _painel_alerta_urgente != null:
+		return
+
+	_painel_alerta_urgente = PanelContainer.new()
+	_painel_alerta_urgente.name = "PainelAlertaUrgenteMadrugada"
+	_painel_alerta_urgente.anchor_left = 0.5
+	_painel_alerta_urgente.anchor_right = 0.5
+	_painel_alerta_urgente.anchor_top = 0.20
+	_painel_alerta_urgente.anchor_bottom = 0.20
+	_painel_alerta_urgente.offset_left = -290.0
+	_painel_alerta_urgente.offset_right = 290.0
+	_painel_alerta_urgente.offset_top = -32.0
+	_painel_alerta_urgente.offset_bottom = 32.0
+	_painel_alerta_urgente.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_painel_alerta_urgente.visible = false
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.01, 0.02, 0.88)
+	sb.border_color = Color(0.95, 0.16, 0.16, 0.96)
+	sb.set_border_width_all(2)
+	sb.content_margin_left = 20.0
+	sb.content_margin_right = 20.0
+	sb.content_margin_top = 10.0
+	sb.content_margin_bottom = 10.0
+	_painel_alerta_urgente.add_theme_stylebox_override("panel", sb)
+
+	_label_alerta_urgente = Label.new()
+	_label_alerta_urgente.name = "LabelAlertaUrgente"
+	_label_alerta_urgente.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label_alerta_urgente.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_label_alerta_urgente.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label_alerta_urgente.add_theme_font_size_override("font_size", 26)
+	_label_alerta_urgente.add_theme_color_override("font_color", Color(1.0, 0.96, 0.96, 1.0))
+	_label_alerta_urgente.add_theme_color_override("font_outline_color", Color(0.65, 0.02, 0.02, 1.0))
+	_label_alerta_urgente.add_theme_constant_override("outline_size", 4)
+	_painel_alerta_urgente.add_child(_label_alerta_urgente)
+	add_child(_painel_alerta_urgente)
+
+
+func definir_vinheta_esconderijo_madrugada(ativa: bool) -> void:
+	if _tween_vinheta_madrugada != null and _tween_vinheta_madrugada.is_valid():
+		_tween_vinheta_madrugada.kill()
+		_tween_vinheta_madrugada = null
+
+	if _overlay_esconderijo_madrugada == null:
+		if not ativa:
+			return
+		_overlay_esconderijo_madrugada = ColorRect.new()
+		_overlay_esconderijo_madrugada.name = "VinhetaEsconderijoMadrugada"
+		_overlay_esconderijo_madrugada.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_overlay_esconderijo_madrugada.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_overlay_esconderijo_madrugada.z_index = -3
+		var shader := Shader.new()
+		shader.code = """
+shader_type canvas_item;
+uniform float intensidade = 0.0;
+void fragment() {
+	vec2 d = UV - vec2(0.5);
+	float vig = smoothstep(0.24, 0.72, length(d));
+	COLOR = vec4(0.0, 0.0, 0.0, vig * intensidade);
+}
+"""
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		mat.set_shader_parameter("intensidade", 0.0)
+		_overlay_esconderijo_madrugada.material = mat
+		_overlay_esconderijo_madrugada.visible = false
+		add_child(_overlay_esconderijo_madrugada)
+
+	var mat_ov := _overlay_esconderijo_madrugada.material as ShaderMaterial
+	if mat_ov == null:
+		return
+	var alvo := 0.82 if ativa else 0.0
+	if ativa:
+		_overlay_esconderijo_madrugada.visible = true
+	if DisplayServer.get_name() == "headless":
+		mat_ov.set_shader_parameter("intensidade", alvo)
+		_overlay_esconderijo_madrugada.visible = ativa
+		return
+	var atual := float(mat_ov.get_shader_parameter("intensidade"))
+	_tween_vinheta_madrugada = create_tween()
+	_tween_vinheta_madrugada.tween_method(func(v: float) -> void:
+		if mat_ov != null:
+			mat_ov.set_shader_parameter("intensidade", v), atual, alvo, 0.45)
+	if not ativa:
+		_tween_vinheta_madrugada.tween_callback(func() -> void:
+			if _overlay_esconderijo_madrugada != null:
+				_overlay_esconderijo_madrugada.visible = false)
+
+
+func disparar_flash_estatica_madrugada(duracao: float = 0.28) -> void:
+	if _filtro_delusio != null and _filtro_delusio.has_method("registrar_impulso_tensao"):
+		_filtro_delusio.registrar_impulso_tensao(0.75)
+
+	if _flash_estatica_madrugada == null:
+		_flash_estatica_madrugada = ColorRect.new()
+		_flash_estatica_madrugada.name = "FlashEstaticaMadrugada"
+		_flash_estatica_madrugada.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_flash_estatica_madrugada.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_flash_estatica_madrugada.color = Color(0.88, 0.92, 0.95, 0.0)
+		_flash_estatica_madrugada.visible = false
+		add_child(_flash_estatica_madrugada)
+
+	if DisplayServer.get_name() == "headless":
+		return
+	_flash_estatica_madrugada.visible = true
+	_flash_estatica_madrugada.color.a = 0.42
+	var tw := create_tween()
+	tw.tween_property(_flash_estatica_madrugada, "color:a", 0.08, duracao * 0.4)
+	tw.tween_property(_flash_estatica_madrugada, "color:a", 0.30, duracao * 0.25)
+	tw.tween_property(_flash_estatica_madrugada, "color:a", 0.0, duracao * 0.35)
+	tw.tween_callback(func() -> void:
+		if _flash_estatica_madrugada != null:
+			_flash_estatica_madrugada.visible = false)

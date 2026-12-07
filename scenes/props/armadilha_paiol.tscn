@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/interactables/armadilha_paiol.gd" id="1_armadilha_paiol"]
+[ext_resource type="PackedScene" path="res://assets/armadilha de urso/armadilha_urso_dread_fields.glb" id="2_armadilha_glb"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_armadilha_paiol"]
+size = Vector3(0.65, 0.35, 0.65)
+
+[node name="ArmadilhaPaiol" type="StaticBody3D"]
+script = ExtResource("1_armadilha_paiol")
+
+[node name="ArmadilhaModelo" parent="." instance=ExtResource("2_armadilha_glb")]
+transform = Transform3D(1.15, 0, 0, 0, 1.15, 0, 0, 0, 1.15, 0, 0, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 0)
+shape = SubResource("BoxShape3D_armadilha_paiol")

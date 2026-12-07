@@ -18,9 +18,26 @@ func _ready() -> void:
 	_aplicar_materiais_foice()
 
 	if resetar_todo_dia:
-		add_to_group("tarefas")
 		if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
 			GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
+		_atualizar_disponibilidade_por_dia(GameManager.instance.dia_atual if GameManager.instance != null else 1)
+
+
+func _atualizar_disponibilidade_por_dia(dia: int) -> void:
+	var ativa_dia_1 := dia == 1
+	if ativa_dia_1:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+	concluida = not ativa_dia_1
+	interacao_ativa = ativa_dia_1
+	visible = ativa_dia_1
+	_definir_colisao(ativa_dia_1)
+	var player := _resolver_player(null)
+	if player != null and player.has_method("desequipar_foice"):
+		player.desequipar_foice()
 
 
 func _aplicar_materiais_foice() -> void:
@@ -36,6 +53,8 @@ func _aplicar_materiais_foice() -> void:
 
 
 func interagir(jogador: Node3D = null) -> void:
+	if GameManager.instance != null and GameManager.instance.dia_atual != 1:
+		return
 	if not pode_interagir():
 		return
 	if GameManager.instance != null and not GameManager.instance.verificar_permissao_tarefa(id_tarefa, true):
@@ -62,18 +81,13 @@ func interagir(jogador: Node3D = null) -> void:
 
 
 func resetar_tarefa() -> void:
-	concluida = false
-	interacao_ativa = true
-	visible = true
-	_definir_colisao(true)
-	var player := _resolver_player(null)
-	if player != null and player.has_method("desequipar_foice"):
-		player.desequipar_foice()
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	_atualizar_disponibilidade_por_dia(dia)
 
 
-func _ao_iniciar_novo_dia(_dia: int) -> void:
+func _ao_iniciar_novo_dia(dia: int) -> void:
 	if resetar_todo_dia:
-		resetar_tarefa()
+		_atualizar_disponibilidade_por_dia(dia)
 
 
 func _resolver_player(jogador: Node3D) -> Player:

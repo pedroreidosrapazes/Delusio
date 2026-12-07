@@ -16,5 +16,10 @@ func _executar_interacao(_jogador: Node3D) -> void:
 	if manager == null or not manager.has_method("tentar_dormir"):
 		return
 
+	if "evento_madrugada_dia2_ativo" in manager and bool(manager.get("evento_madrugada_dia2_ativo")):
+		if manager.has_method("mostrar_pensamento"):
+			manager.mostrar_pensamento("Não dá para voltar a dormir agora... preciso ver o que aconteceu lá fora!", 3.2)
+		return
+
 	# A verificação de frio/lareira (lareira_acesa == false ao anoitecer) é tratada em GameManager.tentar_dormir().
 	manager.tentar_dormir()

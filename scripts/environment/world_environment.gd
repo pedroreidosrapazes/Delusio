@@ -68,6 +68,19 @@ func mudar_horario(estado: int, duracao_transicao: float = 0.0) -> void:
 func _obter_config_horario(estado: int) -> Dictionary:
 	match estado:
 		EstadoDia.DIA:
+			if GameManager.instance != null and GameManager.instance.dia_atual >= 3:
+				return {
+					"light_rot": Vector3(-52, -45, 0),
+					"light_color": Color("#cbd3dc"),
+					"light_energy": 0.78,
+					"bg_energy": 0.76,
+					"ambient_color": Color("#9da7b3"),
+					"ambient_energy": 0.72,
+					"fog_color": Color("#99a3ae"),
+					"fog_density": 0.0115,
+					"contrast": 1.07,
+					"saturation": 0.76
+				}
 			return {
 				"light_rot": Vector3(-58, -45, 0),
 				"light_color": Color("#ffe6bf"),

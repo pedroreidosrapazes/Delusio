@@ -281,9 +281,28 @@ func _notificar_game_manager() -> void:
 			gerente.concluir_tarefa(id_tarefa)
 
 
+func obter_alvo_raio_localizador() -> Node3D:
+	var gerente := GameManager.instance
+	if gerente != null and gerente.dia_atual >= 2 and not concluida and get_tree() != null:
+		var p := _resolver_player(null)
+		if p != null and not p.tem_machado:
+			var machado := get_tree().get_first_node_in_group("machado_paiol") as Node3D
+			if machado != null and machado.visible:
+				return machado
+	return self
+
+
 func resetar_tarefa() -> void:
-	concluida = false
-	interacao_ativa = true
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	var ativo_no_dia := dia <= 2
+	if ativo_no_dia:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+	concluida = not ativo_no_dia
+	interacao_ativa = ativo_no_dia
 	toras_rachadas = 0
 	_tem_tora_no_cepo = false
 	_cortando = false

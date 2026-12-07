@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/interactables/ponto_armadilha_urso.gd" id="1_ponto_armadilha"]
+[ext_resource type="PackedScene" path="res://assets/armadilha de urso/armadilha_urso_dread_fields.glb" id="2_armadilha_glb"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ponto_interacao"]
+size = Vector3(0.75, 0.35, 0.75)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_armadilha_fisica"]
+size = Vector3(0.46, 0.06, 0.46)
+
+[node name="PontoArmadilhaUrso" type="StaticBody3D"]
+script = ExtResource("1_ponto_armadilha")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 0)
+shape = SubResource("BoxShape3D_ponto_interacao")
+
+[node name="ArmadilhaArmada" parent="." instance=ExtResource("2_armadilha_glb")]
+transform = Transform3D(1.15, 0, 0, 0, 1.15, 0, 0, 0, 1.15, 0, 0, 0)
+visible = false
+
+[node name="ColisaoFisica" type="StaticBody3D" parent="ArmadilhaArmada"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ArmadilhaArmada/ColisaoFisica"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+shape = SubResource("BoxShape3D_armadilha_fisica")
+disabled = true
+
+[node name="AudioArmar" type="AudioStreamPlayer3D" parent="."]
+max_distance = 18.0

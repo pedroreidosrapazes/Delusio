@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://camw0udgaorrr"
+path="res://.godot/imported/D&D Traps  Bear Trap Sound Effect - RPG Audio Vault.mp3-7bf5602b654289a3fc4b893470ec8e43.mp3str"
+
+[deps]
+
+source_file="res://assets/audio/D&D Traps  Bear Trap Sound Effect - RPG Audio Vault.mp3"
+dest_files=["res://.godot/imported/D&D Traps  Bear Trap Sound Effect - RPG Audio Vault.mp3-7bf5602b654289a3fc4b893470ec8e43.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
