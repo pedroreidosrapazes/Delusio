@@ -106,6 +106,8 @@ func _ao_iniciar_novo_dia(dia: int) -> void:
 			remove_from_group("tarefas")
 	concluida = not ativa_dia_1
 	interacao_ativa = ativa_dia_1
+	set_process(ativa_dia_1)
+	set_physics_process(ativa_dia_1)
 	for child in find_children("*", "CollisionShape3D", true, false):
 		if child is CollisionShape3D:
 			(child as CollisionShape3D).disabled = not ativa_dia_1

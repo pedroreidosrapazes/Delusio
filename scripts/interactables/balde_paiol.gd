@@ -104,6 +104,8 @@ func resetar_tarefa() -> void:
 			add_to_group("tarefas")
 		interacao_ativa = true
 		visible = true
+		set_process(true)
+		set_physics_process(true)
 		_definir_colisao(true)
 		if _ferramentas_sujas_visual != null:
 			_ferramentas_sujas_visual.visible = true
@@ -119,6 +121,8 @@ func resetar_tarefa() -> void:
 	var ativa_dia_1 := dia == 1
 	interacao_ativa = ativa_dia_1
 	visible = ativa_dia_1
+	set_process(ativa_dia_1)
+	set_physics_process(ativa_dia_1)
 	_definir_colisao(ativa_dia_1)
 	_configurar_aparencia_paiol()
 

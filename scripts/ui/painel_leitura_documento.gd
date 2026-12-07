@@ -114,10 +114,16 @@ func _construir_interface() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("interact"):
+	var pressionado: bool = (event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo) or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed)
+	if pressionado:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("interact") or event.is_action_pressed("ui_accept"):
 			fechar()
 			get_viewport().set_input_as_handled()
+		elif event is InputEventJoypadButton:
+			var btn := (event as InputEventJoypadButton).button_index
+			if btn == JOY_BUTTON_A or btn == JOY_BUTTON_B:
+				fechar()
+				get_viewport().set_input_as_handled()
 
 
 func abrir(titulo: String, texto: String, subtitulo: String = "") -> void:
@@ -130,6 +136,11 @@ func abrir(titulo: String, texto: String, subtitulo: String = "") -> void:
 		_label_texto.text = texto
 	if _scroll != null:
 		_scroll.scroll_vertical = 0
+
+	if _botao_fechar != null:
+		var usar_ctrl := GameManager.usando_controle_global or (GameManager.instance != null and GameManager.instance.usando_controle)
+		_botao_fechar.text = "Fechar [A / B]" if usar_ctrl else "Fechar [E / Esc]"
+		_botao_fechar.call_deferred("grab_focus")
 
 	visible = true
 	if filtro_delusio != null:

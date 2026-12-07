@@ -50,6 +50,11 @@ var _carregando_ui: bool = false
 
 
 func _ready() -> void:
+	Engine.time_scale = 1.0
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
+	GameManager.garantir_mapeamento_controle_xbox()
+	GameManager.definir_modo_jogo(GameManager.ModoJogo.HISTORIA)
 	# Garante que o cursor do mouse esteja livre e visível no menu
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
@@ -72,8 +77,14 @@ func _ready() -> void:
 	_inicializar_valores_ui()
 	atualizar_recorde_endless()
 	_mostrar_menu_principal(false)
+	call_deferred("_sincronizar_estado_tela_cheia")
 	if musica_menu != null and not musica_menu.finished.is_connected(_ao_terminar_musica_menu):
 		musica_menu.finished.connect(_ao_terminar_musica_menu)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_SIZE_CHANGED:
+		_sincronizar_estado_tela_cheia()
 
 
 func _exit_tree() -> void:
@@ -184,14 +195,9 @@ func _inicializar_valores_ui() -> void:
 	audio_slider.set_value_no_signal(volume_linear)
 	_atualizar_label_audio(volume_linear)
 
-	# Tela Cheia
-	var modo_atual: DisplayServer.WindowMode = DisplayServer.window_get_mode()
-	var esta_tela_cheia: bool = bool(dados.get("tela_cheia", false)) if DisplayServer.get_name() == "headless" else (
-		modo_atual == DisplayServer.WINDOW_MODE_FULLSCREEN or
-		modo_atual == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
-	)
-	tela_cheia_check_box.set_pressed_no_signal(esta_tela_cheia)
-	TemaSurvivalHorror.atualizar_visual_checkbox(tela_cheia_check_box)
+	# Tela Cheia (sincronizada com o DisplayServer real sem emitir sinal)
+	var esta_tela_cheia: bool = ConfiguracoesUsuario.esta_tela_cheia_ativa(caminho_config)
+	_sincronizar_checkbox_tela_cheia(esta_tela_cheia)
 
 	# V-Sync
 	var vsync_ativo: bool = bool(dados.get("vsync", true)) if DisplayServer.get_name() == "headless" else (
@@ -220,16 +226,58 @@ func _salvar_parcial_config(chave: String, valor: Variant) -> void:
 # TRANSIÇÕES DE INTERFACE
 # ==============================================================================
 
+func _obter_botao_entrada_principal() -> Button:
+	if modo_historia_disponivel and botao_modo_historia != null:
+		return botao_modo_historia
+	return botao_modo_endless
+
+
+func _sincronizar_estado_tela_cheia() -> void:
+	_sincronizar_checkbox_tela_cheia(ConfiguracoesUsuario.esta_tela_cheia_ativa(caminho_config))
+
+
 func _mostrar_menu_principal(animar: bool = true) -> void:
+	var botao_foco := _obter_botao_entrada_principal()
+	if modo_historia_disponivel:
+		_atualizar_descricao_modo(
+			"Modo História: viva a narrativa completa na fazenda, dia após dia, sem atalhos.",
+			TemaSurvivalHorror.COR_TEXTO_NORMAL
+		)
 	if animar:
-		TemaSurvivalHorror.animar_troca_paineis(menu_configuracoes, menu_principal, botao_modo_endless)
+		TemaSurvivalHorror.animar_troca_paineis(menu_configuracoes, menu_principal, botao_foco)
 	else:
 		menu_principal.visible = true
 		menu_configuracoes.visible = false
-		botao_modo_endless.grab_focus()
+		if botao_foco != null:
+			botao_foco.call_deferred("grab_focus")
+
+
+func _sincronizar_checkbox_tela_cheia(ativa: bool) -> void:
+	if tela_cheia_check_box == null:
+		return
+	tela_cheia_check_box.set_block_signals(true)
+	tela_cheia_check_box.button_pressed = ativa
+	tela_cheia_check_box.set_block_signals(false)
+	TemaSurvivalHorror.atualizar_visual_checkbox(tela_cheia_check_box)
+
+
+func _input(event: InputEvent) -> void:
+	var tipo := GameManager.detectar_dispositivo_evento(event)
+	if tipo != -1:
+		GameManager.usando_controle_global = (tipo == 1)
+	if ConfiguracoesUsuario.evento_eh_atalho_tela_cheia(event):
+		var novo_estado := not ConfiguracoesUsuario.esta_tela_cheia_ativa(caminho_config)
+		ConfiguracoesUsuario.aplicar_modo_tela_cheia(novo_estado, get_tree(), true, caminho_config)
+		_sincronizar_checkbox_tela_cheia(novo_estado)
+		get_viewport().set_input_as_handled()
+		return
+	if menu_configuracoes != null and menu_configuracoes.visible and event.is_action_pressed("ui_cancel") and not event.is_echo():
+		_on_botao_voltar_pressed()
+		get_viewport().set_input_as_handled()
 
 
 func _mostrar_configuracoes() -> void:
+	_sincronizar_checkbox_tela_cheia(ConfiguracoesUsuario.esta_tela_cheia_ativa(caminho_config))
 	TemaSurvivalHorror.animar_troca_paineis(menu_principal, menu_configuracoes, botao_voltar)
 
 
@@ -305,11 +353,8 @@ func _atualizar_label_audio(valor_linear: float) -> void:
 
 
 func _on_tela_cheia_toggled(toggled_on: bool) -> void:
-	if DisplayServer.get_name() != "headless":
-		if toggled_on:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
-		else:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	ConfiguracoesUsuario.aplicar_modo_tela_cheia(toggled_on, get_tree(), false, caminho_config)
+	TemaSurvivalHorror.atualizar_visual_checkbox(tela_cheia_check_box)
 	_salvar_parcial_config("tela_cheia", toggled_on)
 
 

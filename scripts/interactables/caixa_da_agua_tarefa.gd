@@ -118,6 +118,8 @@ func _ao_iniciar_novo_dia(dia: int) -> void:
 			remove_from_group("tarefas")
 	concluida = not ativa_dia_1
 	interacao_ativa = ativa_dia_1
+	set_process(ativa_dia_1)
+	set_physics_process(ativa_dia_1)
 	_definir_colisao_ativa(ativa_dia_1)
 	_aplicar_estado_visual(not ativa_dia_1)
 

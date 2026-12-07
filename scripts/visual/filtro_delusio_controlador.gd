@@ -17,6 +17,10 @@ var _niveis_cor_alvo: float = 32.0
 
 var _retangulo: ColorRect
 var _material_filtro: ShaderMaterial
+var _ultimo_nivel_tensao: float = -1.0
+var _ultimo_peso_noite: float = -1.0
+var _ultimo_niveis_cor: float = -1.0
+var _ultimo_desfoque: float = -1.0
 
 
 func _ready() -> void:
@@ -99,7 +103,15 @@ func _process(delta: float) -> void:
 func _atualizar_uniformes_shader() -> void:
 	if _material_filtro == null:
 		return
-	_material_filtro.set_shader_parameter("nivel_tensao", nivel_tensao_atual)
-	_material_filtro.set_shader_parameter("peso_noite", peso_noite_atual)
-	_material_filtro.set_shader_parameter("niveis_cor", _niveis_cor_alvo)
-	_material_filtro.set_shader_parameter("desfoque_fundo", desfoque_fundo_atual)
+	if not is_equal_approx(nivel_tensao_atual, _ultimo_nivel_tensao):
+		_ultimo_nivel_tensao = nivel_tensao_atual
+		_material_filtro.set_shader_parameter("nivel_tensao", nivel_tensao_atual)
+	if not is_equal_approx(peso_noite_atual, _ultimo_peso_noite):
+		_ultimo_peso_noite = peso_noite_atual
+		_material_filtro.set_shader_parameter("peso_noite", peso_noite_atual)
+	if not is_equal_approx(_niveis_cor_alvo, _ultimo_niveis_cor):
+		_ultimo_niveis_cor = _niveis_cor_alvo
+		_material_filtro.set_shader_parameter("niveis_cor", _niveis_cor_alvo)
+	if not is_equal_approx(desfoque_fundo_atual, _ultimo_desfoque):
+		_ultimo_desfoque = desfoque_fundo_atual
+		_material_filtro.set_shader_parameter("desfoque_fundo", desfoque_fundo_atual)

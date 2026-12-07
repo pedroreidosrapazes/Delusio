@@ -31,6 +31,7 @@ func _init() -> void:
 func _ready() -> void:
 	add_to_group("esconderijos")
 	prompt_interacao = "Esconder-se em " + nome_esconderijo
+	set_process(false)
 	if visual_scene_override != null and get_node_or_null("Modelo") == null:
 		var inst := visual_scene_override.instantiate() as Node3D
 		if inst != null:
@@ -59,6 +60,7 @@ func entrar(player: Player) -> void:
 
 	ocupado = true
 	jogador_escondido = player
+	set_process(true)
 	_pos_antes_entrar = player.global_position if player.is_inside_tree() else player.position
 	_moveu_jogador_ao_entrar = false
 	_aviso_luz_cooldown = 0.0
@@ -91,6 +93,7 @@ func sair(player: Player = null) -> void:
 	var p := player if player != null else jogador_escondido
 	ocupado = false
 	_timer_batimento = 0.0
+	set_process(false)
 	BancoAudioDelusio.tocar_3d(self, &"armario_sair", global_position, -3.0, 16.0)
 	prompt_interacao = "Esconder-se em " + nome_esconderijo
 

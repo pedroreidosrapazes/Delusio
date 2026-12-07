@@ -33,7 +33,7 @@ var _forcar_headless: bool = false
 
 
 func _ready() -> void:
-	set_process(true)
+	set_process(false)
 
 
 func esta_ativa_no_dia_1() -> bool:
@@ -52,8 +52,10 @@ func iniciar_introducao(forcar_em_headless: bool = false) -> void:
 	_forcar_headless = forcar_em_headless
 	if DisplayServer.get_name() == "headless" and not _forcar_headless:
 		etapa_atual = Etapa.INATIVA
+		set_process(false)
 		return
 
+	set_process(true)
 	_definir_etapa(Etapa.AGUARDANDO_PILULAS)
 	_dica_movimento_ativa = false
 	_tempo_movimento_acumulado = 0.0
@@ -148,7 +150,11 @@ func _iniciar_dica_movimento() -> void:
 	_tempo_dica_movimento_total = 0.0
 	var hud := _obter_hud()
 	if hud != null:
-		hud.mostrar_dica_intro("[WASD] Movimentar  |  [SHIFT] Correr", 0.3)
+		var ctrl := GameManager.usando_controle_global or (GameManager.instance != null and GameManager.instance.usando_controle)
+		hud.mostrar_dica_intro(
+			"[Analógico Esq] Movimentar  |  [LS / LT] Correr" if ctrl else "[WASD] Movimentar  |  [SHIFT] Correr",
+			0.3
+		)
 
 
 func _encerrar_dica_movimento() -> void:
@@ -166,7 +172,8 @@ func _iniciar_tutorial_abrir_caderno() -> void:
 	if hud != null:
 		hud.definir_caderno_habilitado(true)
 		hud.definir_dica_lateral_caderno_visivel(false)
-		hud.mostrar_dica_intro("Pressione [X] para abrir o caderno de tarefas", 0.25)
+		var tecla := "[View]" if (GameManager.usando_controle_global or (GameManager.instance != null and GameManager.instance.usando_controle)) else "[X]"
+		hud.mostrar_dica_intro("Pressione %s para abrir o caderno de tarefas" % tecla, 0.25)
 
 
 func _ao_caderno_aberto() -> void:
@@ -175,7 +182,8 @@ func _ao_caderno_aberto() -> void:
 	_definir_etapa(Etapa.TUTORIAL_FECHAR_CADERNO)
 	var hud := _obter_hud()
 	if hud != null:
-		hud.mostrar_dica_intro("Pressione [X] novamente para guardar o caderno", 0.2)
+		var tecla := "[View]" if (GameManager.usando_controle_global or (GameManager.instance != null and GameManager.instance.usando_controle)) else "[X]"
+		hud.mostrar_dica_intro("Pressione %s novamente para guardar o caderno" % tecla, 0.2)
 
 
 func _ao_caderno_fechado() -> void:
@@ -206,6 +214,7 @@ func _definir_etapa(nova: Etapa) -> void:
 	if etapa_atual == nova:
 		return
 	etapa_atual = nova
+	set_process(nova != Etapa.INATIVA and nova != Etapa.CONCLUIDA)
 	etapa_alterada.emit(int(nova))
 
 

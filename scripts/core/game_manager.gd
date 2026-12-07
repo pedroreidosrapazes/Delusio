@@ -21,6 +21,9 @@ signal documento_lido_registrado(documento_id: StringName)
 signal pensamento_exibido(texto: String, duracao: float)
 signal tarefa_ativa_alterada(id_tarefa: String, indice: int, total: int)
 signal lanterna_liberada_ao_escurecer()
+signal dispositivo_entrada_alterado(usando_controle: bool)
+
+static var usando_controle_global: bool = false
 
 enum ModoNoturno { NENHUM = 0, VIGILIA_DOMESTICA = 1, TAREFAS_PENDENTES = 2 }
 enum ModoJogo { ENDLESS = 0, HISTORIA = 1 }
@@ -78,7 +81,7 @@ var ordem_tarefas_dia_2: Array[String]:
 @export var exigir_lareira_acesa_para_dormir: bool = true
 
 @export_category("Debug Mode (Sandbox Livre)")
-@export var debug_auto_ativar_modo_livre: bool = true
+@export var debug_auto_ativar_modo_livre: bool = false
 var debug_modo_livre: bool = false
 var debug_tempo_congelado: bool = false
 var debug_escala_tempo: float = 1.0
@@ -122,7 +125,9 @@ var _transicao_fim_dia_em_andamento: bool = false
 const GERENCIADOR_MEDICAMENTOS := preload("res://scripts/core/gerenciador_medicamentos.gd")
 const INTRO_DIA1_CONTROLLER := preload("res://scripts/core/intro_dia1_controller.gd")
 const RAIO_LOCALIZADOR_SCRIPT := preload("res://scripts/visual/raio_localizador.gd")
+const CONTROLADOR_MADRUGADA_DIA2_SCRIPT := preload("res://scripts/core/controlador_madrugada_dia2.gd")
 const CENA_PESADELO_PATH: String = "res://scenes/levels/pesadelo.tscn"
+const CENA_MENU_PRINCIPAL_PATH: String = "res://scenes/ui/main_menu.tscn"
 const NOMES_TAREFAS_PADRAO := {
 	"abastecer_comedouro": "Abastecer o comedouro com o trigo colhido",
 	"construir_janela": "Fechar a janela aberta da casa",
@@ -144,6 +149,8 @@ const NOMES_TAREFAS_PADRAO := {
 
 @export var duracao_pesadelo_media: float = 20.0
 @export var modo_apenas_dia_1: bool = false
+@export var encerrar_demo_apos_madrugada_dia2: bool = true
+var _encerramento_demo_em_andamento: bool = false
 var em_pesadelo: bool = false
 var _radio_ouvido_hoje: bool = false
 var _tempo_sem_progresso: float = 0.0
@@ -162,12 +169,14 @@ var _fala_madrugada_sem_arrombamento_disparada: bool = false
 var _fala_madrugada_vento_disparada: bool = false
 var _ultimo_pensamento_texto: String = ""
 var _ultimo_pensamento_ms: int = -10000
+var _proximo_pensamento_imediato: bool = false
 var _area_sala_madrugada: Area3D = null
 var _area_aprox_porta_madrugada: Area3D = null
 var _notificador_porta_madrugada: VisibleOnScreenNotifier3D = null
 var _pensamento_inicial_pendente: String = ""
 var _lanterna_liberada_neste_ciclo: bool = false
 var _radio_iniciado_no_dia: bool = false
+var apresentacao_previa_concluida_dia1: bool = false
 var _posicao_inicial_player: Vector3 = Vector3.ZERO
 var _tem_posicao_inicial_player: bool = false
 
@@ -194,6 +203,7 @@ var tarefas_concluidas_rodada: int = 0
 var duracao_vigilia_efetiva: float = 45.0
 var ultimo_resumo_game_over: Dictionary = {}
 var caminho_save_endless: String = RegistroEndless.CAMINHO_PADRAO
+var usando_controle: bool = false
 
 @export_category("Referências da Cena")
 @export var label_tarefas: Label
@@ -225,6 +235,172 @@ static func definir_modo_jogo(modo: int) -> void:
 
 func esta_em_modo_debug() -> bool:
 	return modo_jogo == MODO_DEBUG
+
+
+func aplicar_modo_tela_cheia(ativar: bool) -> void:
+	ConfiguracoesUsuario.aplicar_modo_tela_cheia(ativar, get_tree(), true)
+	if get_tree() != null:
+		for node in get_tree().get_nodes_in_group("menu_pausa_ui"):
+			if node != null and node.has_method("sincronizar_checkbox_tela_cheia"):
+				node.sincronizar_checkbox_tela_cheia(ativar)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if ConfiguracoesUsuario.evento_eh_atalho_tela_cheia(event):
+		var novo_estado := not ConfiguracoesUsuario.esta_tela_cheia_ativa()
+		aplicar_modo_tela_cheia(novo_estado)
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
+
+
+func _input(event: InputEvent) -> void:
+	var tipo := detectar_dispositivo_evento(event)
+	if tipo == -1:
+		return
+	var novo_controle := (tipo == 1)
+	if usando_controle != novo_controle or usando_controle_global != novo_controle:
+		usando_controle = novo_controle
+		usando_controle_global = novo_controle
+		dispositivo_entrada_alterado.emit(novo_controle)
+
+
+static func detectar_dispositivo_evento(event: InputEvent) -> int:
+	if event is InputEventJoypadButton:
+		if (event as InputEventJoypadButton).pressed:
+			return 1
+		return -1
+	if event is InputEventJoypadMotion:
+		if absf((event as InputEventJoypadMotion).axis_value) >= 0.25:
+			return 1
+		return -1
+	if event is InputEventKey:
+		var ev_k := event as InputEventKey
+		if ev_k.pressed and not ev_k.echo:
+			return 0
+		return -1
+	if event is InputEventMouseButton:
+		if (event as InputEventMouseButton).pressed:
+			return 0
+		return -1
+	if event is InputEventMouseMotion:
+		if (event as InputEventMouseMotion).relative.length_squared() >= 4.0:
+			return 0
+		return -1
+	return -1
+
+
+static func _garantir_acao_com_deadzone(acao: StringName, deadzone: float) -> void:
+	if not InputMap.has_action(acao):
+		InputMap.add_action(acao, deadzone)
+	else:
+		InputMap.action_set_deadzone(acao, deadzone)
+
+
+static func _adicionar_joy_btn(acao: StringName, botao: JoyButton) -> void:
+	for ev in InputMap.action_get_events(acao):
+		if ev is InputEventJoypadButton and (ev as InputEventJoypadButton).button_index == botao:
+			return
+	var jb := InputEventJoypadButton.new()
+	jb.button_index = botao
+	jb.device = -1
+	InputMap.action_add_event(acao, jb)
+
+
+static func _adicionar_joy_eixo(acao: StringName, eixo: JoyAxis, valor: float) -> void:
+	for ev in InputMap.action_get_events(acao):
+		if ev is InputEventJoypadMotion:
+			var jm := ev as InputEventJoypadMotion
+			if jm.axis == eixo and is_equal_approx(jm.axis_value, valor):
+				return
+	var novo := InputEventJoypadMotion.new()
+	novo.axis = eixo
+	novo.axis_value = valor
+	novo.device = -1
+	InputMap.action_add_event(acao, novo)
+
+
+static func _adicionar_tecla_fallback(acao: StringName, tecla: Key) -> void:
+	for ev in InputMap.action_get_events(acao):
+		if ev is InputEventKey:
+			var ek := ev as InputEventKey
+			if ek.keycode == tecla or ek.physical_keycode == tecla:
+				return
+	var novo := InputEventKey.new()
+	novo.physical_keycode = tecla
+	novo.device = -1
+	InputMap.action_add_event(acao, novo)
+
+
+static func garantir_mapeamento_controle_xbox() -> void:
+	var eixos_mov := {
+		&"move_left": [JOY_AXIS_LEFT_X, -1.0],
+		&"move_right": [JOY_AXIS_LEFT_X, 1.0],
+		&"move_forward": [JOY_AXIS_LEFT_Y, -1.0],
+		&"move_back": [JOY_AXIS_LEFT_Y, 1.0],
+	}
+	for acao in eixos_mov.keys():
+		_garantir_acao_com_deadzone(acao, 0.20)
+		var spec: Array = eixos_mov[acao]
+		_adicionar_joy_eixo(acao, spec[0], spec[1])
+
+	var eixos_look := {
+		&"look_left": [JOY_AXIS_RIGHT_X, -1.0],
+		&"look_right": [JOY_AXIS_RIGHT_X, 1.0],
+		&"look_up": [JOY_AXIS_RIGHT_Y, -1.0],
+		&"look_down": [JOY_AXIS_RIGHT_Y, 1.0],
+	}
+	for acao in eixos_look.keys():
+		_garantir_acao_com_deadzone(acao, 0.18)
+		var spec: Array = eixos_look[acao]
+		_adicionar_joy_eixo(acao, spec[0], spec[1])
+
+	_garantir_acao_com_deadzone(&"run", 0.40)
+	_adicionar_joy_btn(&"run", JOY_BUTTON_LEFT_STICK)
+	_adicionar_joy_eixo(&"run", JOY_AXIS_TRIGGER_LEFT, 1.0)
+
+	_garantir_acao_com_deadzone(&"interact", 0.20)
+	_adicionar_joy_btn(&"interact", JOY_BUTTON_A)
+	_adicionar_joy_btn(&"interact", JOY_BUTTON_X)
+
+	_garantir_acao_com_deadzone(&"flashlight", 0.20)
+	_adicionar_joy_btn(&"flashlight", JOY_BUTTON_Y)
+	_adicionar_joy_btn(&"flashlight", JOY_BUTTON_DPAD_UP)
+
+	_garantir_acao_com_deadzone(&"primary_action", 0.40)
+	_adicionar_joy_eixo(&"primary_action", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+
+	_garantir_acao_com_deadzone(&"caderno_tarefas", 0.20)
+	_adicionar_tecla_fallback(&"caderno_tarefas", KEY_X)
+	_adicionar_joy_btn(&"caderno_tarefas", JOY_BUTTON_BACK)
+	_adicionar_joy_btn(&"caderno_tarefas", JOY_BUTTON_DPAD_DOWN)
+
+	_garantir_acao_com_deadzone(&"hotbar_prev", 0.20)
+	_adicionar_joy_btn(&"hotbar_prev", JOY_BUTTON_LEFT_SHOULDER)
+
+	_garantir_acao_com_deadzone(&"hotbar_next", 0.20)
+	_adicionar_joy_btn(&"hotbar_next", JOY_BUTTON_RIGHT_SHOULDER)
+
+	_garantir_acao_com_deadzone(&"look_back", 0.20)
+	_adicionar_joy_btn(&"look_back", JOY_BUTTON_RIGHT_STICK)
+
+	_garantir_acao_com_deadzone(&"ui_accept", 0.20)
+	_adicionar_joy_btn(&"ui_accept", JOY_BUTTON_A)
+
+	_garantir_acao_com_deadzone(&"ui_cancel", 0.20)
+	_adicionar_joy_btn(&"ui_cancel", JOY_BUTTON_B)
+	_adicionar_joy_btn(&"ui_cancel", JOY_BUTTON_START)
+
+	var nav_ui := {
+		&"ui_up": [JOY_BUTTON_DPAD_UP, JOY_AXIS_LEFT_Y, -1.0],
+		&"ui_down": [JOY_BUTTON_DPAD_DOWN, JOY_AXIS_LEFT_Y, 1.0],
+		&"ui_left": [JOY_BUTTON_DPAD_LEFT, JOY_AXIS_LEFT_X, -1.0],
+		&"ui_right": [JOY_BUTTON_DPAD_RIGHT, JOY_AXIS_LEFT_X, 1.0],
+	}
+	for acao in nav_ui.keys():
+		_garantir_acao_com_deadzone(acao, 0.50)
+		var spec: Array = nav_ui[acao]
+		_adicionar_joy_btn(acao, spec[0])
+		_adicionar_joy_eixo(acao, spec[1], spec[2])
 
 
 func esta_em_modo_endless() -> bool:
@@ -271,6 +447,10 @@ func obter_nome_modo_jogo() -> String:
 
 
 func _ready() -> void:
+	garantir_mapeamento_controle_xbox()
+	BancoAudioDelusio.precarregar_sfx()
+	usando_controle = usando_controle_global
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	modo_jogo = modo_jogo_selecionado
 	if gerenciador_medicamentos == null:
 		gerenciador_medicamentos = GerenciadorMedicamentos.new()
@@ -287,11 +467,9 @@ func _ready() -> void:
 	if controlador_madrugada_dia2 == null and get_parent() != null:
 		controlador_madrugada_dia2 = get_parent().find_child("ControladorMadrugadaDia2", true, false) as ControladorMadrugadaDia2
 	if controlador_madrugada_dia2 == null:
-		var script_ctrl := load("res://scripts/core/controlador_madrugada_dia2.gd") as Script
-		if script_ctrl != null:
-			controlador_madrugada_dia2 = script_ctrl.new() as ControladorMadrugadaDia2
-			controlador_madrugada_dia2.name = "ControladorMadrugadaDia2"
-			add_child(controlador_madrugada_dia2)
+		controlador_madrugada_dia2 = CONTROLADOR_MADRUGADA_DIA2_SCRIPT.new() as ControladorMadrugadaDia2
+		controlador_madrugada_dia2.name = "ControladorMadrugadaDia2"
+		add_child(controlador_madrugada_dia2)
 
 	if not intro_dia1.introducao_concluida.is_connected(_ao_introducao_dia1_concluida):
 		intro_dia1.introducao_concluida.connect(_ao_introducao_dia1_concluida)
@@ -322,6 +500,8 @@ func _conectar_sinais_radio() -> void:
 		radio.transmissao_iniciada.connect(_ao_ouvir_radio)
 	if radio.has_signal("transmissao_finalizada") and not radio.transmissao_finalizada.is_connected(_ao_radio_transmissao_finalizada):
 		radio.transmissao_finalizada.connect(_ao_radio_transmissao_finalizada)
+	if radio.has_signal("radio_desligado") and not radio.radio_desligado.is_connected(_ao_radio_desligado):
+		radio.radio_desligado.connect(_ao_radio_desligado)
 
 
 func _ao_ouvir_radio(_dia: int = 1) -> void:
@@ -330,9 +510,14 @@ func _ao_ouvir_radio(_dia: int = 1) -> void:
 		atualizar_hud()
 
 
+func _ao_radio_desligado() -> void:
+	if _aguardando_boletim_dia2:
+		concluir_boletim_matinal_dia2(false)
+
+
 func _ao_radio_transmissao_finalizada() -> void:
 	if _aguardando_boletim_dia2:
-		concluir_boletim_matinal_dia2()
+		concluir_boletim_matinal_dia2(true)
 		return
 	if jogo_encerrado or em_pesadelo or evento_madrugada_ativo or horario_atual >= 2:
 		return
@@ -343,12 +528,17 @@ func _ao_radio_transmissao_finalizada() -> void:
 			radio.iniciar_musica_programacao()
 
 
-func concluir_boletim_matinal_dia2() -> void:
+func concluir_boletim_matinal_dia2(iniciar_musica: bool = false) -> void:
 	_aguardando_boletim_dia2 = false
+	if radio != null and ("bloquear_desligamento_manual" in radio):
+		radio.bloquear_desligamento_manual = false
 	for porta in _coletar_portas_casa():
 		if "bloqueada" in porta:
 			porta.bloqueada = false
 	ativar_sequencia_tarefas_dia()
+	if iniciar_musica and radio != null and not jogo_encerrado and not em_pesadelo and not evento_madrugada_ativo and not evento_madrugada_dia2_ativo and horario_atual < 2 and tarefas_concluidas < tarefas_totais:
+		if radio.has_method("iniciar_musica_programacao") and not (radio.has_method("esta_tocando_musica_programacao") and radio.esta_tocando_musica_programacao()):
+			radio.iniciar_musica_programacao()
 	if DisplayServer.get_name() != "headless":
 		if dia_atual == 2:
 			mostrar_pensamento("O que ronda essas fazendas não vai me pegar desprevenido. Preciso cuidar dos animais, fechar a janela, armar a armadilha e garantir lenha.", 5.0)
@@ -384,15 +574,17 @@ func _processar_desbloqueio_lanterna_horario(estado: int) -> void:
 		mostrar_pensamento("Está escurecendo, devo usar a lanterna.", 4.0)
 
 
-func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
+func mostrar_pensamento(texto: String, duracao: float = -1.0, imediato: bool = false) -> void:
 	if texto.is_empty():
 		return
 	var agora_ms := Time.get_ticks_msec()
-	if texto == _ultimo_pensamento_texto and (agora_ms - _ultimo_pensamento_ms) < 1500:
+	if texto == _ultimo_pensamento_texto and (agora_ms - _ultimo_pensamento_ms) < 1500 and not imediato:
 		return
 	_ultimo_pensamento_texto = texto
 	_ultimo_pensamento_ms = agora_ms
+	_proximo_pensamento_imediato = imediato
 	pensamento_exibido.emit(texto, duracao)
+	_proximo_pensamento_imediato = false
 
 
 func _pode_persistir_save_endless() -> bool:
@@ -504,9 +696,16 @@ func _ao_aplicar_escolha_medicamentos(_opcao: int, _resultado: Dictionary) -> vo
 			if DisplayServer.get_name() != "headless" and not (intro_dia1 != null and intro_dia1.esta_ativa_no_dia_1()):
 				mostrar_pensamento(msg_inicial, 4.8 if dia_atual == 3 else 3.8)
 
+		_conectar_sinais_radio()
 		if radio and radio.has_method("tocar_noticia") and not _radio_iniciado_no_dia:
 			_radio_iniciado_no_dia = true
+			if _aguardando_boletim_dia2 and ("bloquear_desligamento_manual" in radio):
+				radio.bloquear_desligamento_manual = true
 			radio.tocar_noticia(dia_atual)
+			if _aguardando_boletim_dia2 and not (radio.has_method("esta_transmitindo") and radio.esta_transmitindo()):
+				concluir_boletim_matinal_dia2(false)
+		elif _aguardando_boletim_dia2:
+			concluir_boletim_matinal_dia2(false)
 
 
 func registrar_documento_lido(documento_id: StringName) -> void:
@@ -544,6 +743,8 @@ func obter_hora_formatada() -> String:
 
 func processar_tempo_dia(delta: float) -> void:
 	if jogo_encerrado or em_pesadelo:
+		return
+	if get_tree() != null and get_tree().paused:
 		return
 	if horario_atual == 2:
 		return
@@ -600,12 +801,24 @@ func _process(delta: float) -> void:
 
 
 func iniciar_novo_dia() -> void:
+	Engine.time_scale = 1.0
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
 	jogo_encerrado = false
 	em_pesadelo = false
 	evento_madrugada_ativo = false
 	evento_madrugada_dia2_ativo = false
+	_encerramento_demo_em_andamento = false
+	_aguardando_boletim_dia2 = false
 	if controlador_madrugada_dia2 != null and controlador_madrugada_dia2.esta_ativo():
 		controlador_madrugada_dia2.cancelar_ou_resetar()
+	if radio:
+		if "bloquear_desligamento_manual" in radio:
+			radio.bloquear_desligamento_manual = false
+		if radio.has_method("resetar_ciclo_programacao_dia"):
+			radio.resetar_ciclo_programacao_dia()
+		if radio.has_method("parar_radio"):
+			radio.parar_radio()
 	capturas_sofridas_na_noite = 0
 	ultimo_resumo_game_over.clear()
 	cargas_segunda_chance_restantes = _calcular_cargas_segunda_chance()
@@ -694,8 +907,12 @@ func iniciar_novo_dia() -> void:
 		debug_destrancar_todas_portas()
 		_processar_desbloqueio_lanterna_horario(0)
 	var jogador_reset := get_tree().get_first_node_in_group("player") if get_tree() != null else null
-	if jogador_reset != null and jogador_reset.has_method("desbloquear_interferencia_lanterna"):
-		jogador_reset.desbloquear_interferencia_lanterna()
+	if jogador_reset != null:
+		if jogador_reset.has_method("limpar_estado_itens_dia"):
+			jogador_reset.limpar_estado_itens_dia()
+		elif jogador_reset.has_method("desbloquear_interferencia_lanterna"):
+			jogador_reset.desbloquear_interferencia_lanterna()
+	_conectar_sinais_radio()
 	_garantir_raio_localizador()
 	_atualizar_raio_localizador()
 	call_deferred("_sincronizar_tarefas_e_raio_pos_ready")
@@ -704,12 +921,6 @@ func iniciar_novo_dia() -> void:
 	tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
 	print("--- DIA %d INICIADO ---" % dia_atual)
 	dia_iniciado.emit(dia_atual)
-
-	if radio:
-		if radio.has_method("resetar_ciclo_programacao_dia"):
-			radio.resetar_ciclo_programacao_dia()
-		if radio.has_method("parar_radio"):
-			radio.parar_radio()
 
 	if DisplayServer.get_name() != "headless":
 		var msg_acordar := "Mais um dia silencioso... Melhor ouvir o rádio e começar o trabalho."
@@ -784,10 +995,16 @@ func resetar_tarefas_na_cena() -> void:
 			t._ao_iniciar_novo_dia(dia_atual)
 			continue
 		var id_t := str(t.get("id_tarefa")) if ("id_tarefa" in t) else ""
-		var exclusiva_dia_1 := id_t in ["pegar_foice", "rocar_mato", "pegar_machado", "regar_horta", "consertar_cerca", "consertar_caixa_agua"]
-		var exclusiva_dia_2 := id_t in ["abastecer_comedouro", "construir_janela", "montar_armadilha_urso", "acender_lareira", "cortar_lenha"]
+		var exclusiva_dia_1 := id_t in ["pegar_foice", "rocar_mato", "pegar_machado", "regar_horta", "consertar_cerca", "consertar_caixa_agua", "alimentar_gado", "podar_cerca", "consertar_bomba"]
+		var exclusiva_dia_1_2 := id_t == "cortar_lenha"
+		var exclusiva_dia_2 := id_t in ["abastecer_comedouro", "construir_janela", "montar_armadilha_urso", "acender_lareira"]
 		var exclusiva_dia_3 := id_t in ["inspecionar_armadilha_dia3", "limpar_ferramentas_poco", "alimentar_animais_dia3", "sintonizar_radio_tarde"]
-		var ativa_hoje := (not exclusiva_dia_1 or dia_atual == 1) and (not exclusiva_dia_2 or dia_atual == 2) and (not exclusiva_dia_3 or dia_atual >= 3)
+		var ativa_hoje := (not exclusiva_dia_1 or dia_atual == 1) and (not exclusiva_dia_1_2 or dia_atual <= 2) and (not exclusiva_dia_2 or dia_atual == 2) and (not exclusiva_dia_3 or dia_atual >= 3)
+		if ativa_hoje:
+			if not t.is_in_group("tarefas"):
+				t.add_to_group("tarefas")
+		elif t.is_in_group("tarefas"):
+			t.remove_from_group("tarefas")
 		t.visible = ativa_hoje
 		if t is CollisionObject3D:
 			for child in t.find_children("*", "CollisionShape3D"):
@@ -949,9 +1166,9 @@ func obter_lista_tarefas_ordenadas() -> Array[Dictionary]:
 				continue
 			if (id_no in ["inspecionar_armadilha_dia3", "limpar_ferramentas_poco", "alimentar_animais_dia3", "sintonizar_radio_tarde"]) and dia_atual < 3:
 				continue
-			if (id_no in ["pegar_foice", "rocar_mato", "pegar_machado", "cortar_lenha", "regar_horta", "consertar_cerca", "consertar_caixa_agua"]) and dia_atual >= 3:
+			if (id_no in ["pegar_foice", "rocar_mato", "pegar_machado", "cortar_lenha", "regar_horta", "consertar_cerca", "consertar_caixa_agua", "alimentar_gado"]) and dia_atual >= 3:
 				continue
-			if (id_no in ["pegar_foice", "rocar_mato", "pegar_machado", "regar_horta", "consertar_cerca", "consertar_caixa_agua"]) and dia_atual >= 2:
+			if (id_no in ["pegar_foice", "rocar_mato", "pegar_machado", "regar_horta", "consertar_cerca", "consertar_caixa_agua", "alimentar_gado"]) and dia_atual >= 2:
 				continue
 			if not id_no.is_empty() and ids_processados.has(id_no):
 				continue
@@ -984,7 +1201,8 @@ func verificar_permissao_tarefa(id_tarefa: String, mostrar_feedback: bool = true
 
 	if not _tarefas_liberadas:
 		if mostrar_feedback and DisplayServer.get_name() != "headless":
-			var msg_bloq := "Preciso ouvir o boletim matinal no rádio primeiro." if _aguardando_boletim_dia2 else "Preciso abrir o caderno [X] para ver o que fazer primeiro."
+			var tecla_caderno := "[View]" if (usando_controle or usando_controle_global) else "[X]"
+			var msg_bloq := "Preciso ouvir o boletim matinal no rádio primeiro." if _aguardando_boletim_dia2 else ("Preciso abrir o caderno %s para ver o que fazer primeiro." % tecla_caderno)
 			_mostrar_pensamento_bloqueio(msg_bloq)
 		return false
 
@@ -1008,7 +1226,7 @@ func verificar_permissao_tarefa(id_tarefa: String, mostrar_feedback: bool = true
 		if agora_ms - _ultimo_pensamento_bloqueio_ms >= 900:
 			_ultimo_pensamento_bloqueio_ms = agora_ms
 			var msg_bloqueio := "Melhor fazer uma coisa de cada vez... preciso ver o que está marcado primeiro."
-			mostrar_pensamento(msg_bloqueio, 3.0)
+			mostrar_pensamento(msg_bloqueio, 3.0, true)
 			status_temporario.emit(msg_bloqueio)
 	return false
 
@@ -1017,7 +1235,7 @@ func _mostrar_pensamento_bloqueio(texto: String) -> void:
 	var agora_ms := Time.get_ticks_msec()
 	if agora_ms - _ultimo_pensamento_bloqueio_ms >= 900:
 		_ultimo_pensamento_bloqueio_ms = agora_ms
-		mostrar_pensamento(texto, 3.0)
+		mostrar_pensamento(texto, 3.0, true)
 
 
 func _avancar_indice_para_proxima_pendente() -> void:
@@ -1325,7 +1543,8 @@ func atualizar_hud() -> void:
 			IntroDia1Controller.Etapa.AGUARDANDO_RADIO:
 				msg = "Ouça o boletim matinal no rádio."
 			_:
-				msg = "Abra o caderno de tarefas [X] para ver o primeiro afazer."
+				var tecla_caderno_intro := "[View]" if (usando_controle or usando_controle_global) else "[X]"
+				msg = "Abra o caderno de tarefas %s para ver o primeiro afazer." % tecla_caderno_intro
 	elif tarefas_concluidas >= tarefas_totais:
 		if precisa_aquecer and not lareira_acesa:
 			msg = "Acenda a lareira." if jogador_com_lenha else "Pegue lenha e acenda a lareira."
@@ -1830,6 +2049,8 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 			if DisplayServer.get_name() != "headless":
 				mostrar_pensamento(_pensamento_portas_abertas(estado_portas), 3.2)
 			await get_tree().create_timer(3.0).timeout
+			if not is_instance_valid(self) or get_tree() == null or jogo_encerrado:
+				return
 			atualizar_hud()
 			return
 
@@ -1842,19 +2063,18 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 		if era_madrugada:
 			if gerenciador_medicamentos != null:
 				gerenciador_medicamentos.limpar_efeitos_diarios()
+			var dia_madrugada: int = dia_atual
+			dias_sobrevividos += 1
+			var novo_rec_mad: bool = false
+			if _pode_persistir_save_endless():
+				var reg_mad: Dictionary = RegistroEndless.registrar_progresso_noite(dias_sobrevividos, tarefas_concluidas_rodada, caminho_save_endless)
+				novo_rec_mad = bool(reg_mad.get("novo_recorde", false))
+			noite_sobrevivida.emit(dia_madrugada, dias_sobrevividos, novo_rec_mad)
+			dia_atual += 1
 			if DisplayServer.get_name() != "headless":
-				var dia_madrugada: int = dia_atual
-				dias_sobrevividos += 1
-				var novo_rec_mad: bool = false
-				if _pode_persistir_save_endless():
-					var reg_mad: Dictionary = RegistroEndless.registrar_progresso_noite(dias_sobrevividos, tarefas_concluidas_rodada, caminho_save_endless)
-					novo_rec_mad = bool(reg_mad.get("novo_recorde", false))
-				noite_sobrevivida.emit(dia_madrugada, dias_sobrevividos, novo_rec_mad)
-				dia_atual += 1
 				_transicao_fim_dia_em_andamento = true
 				_executar_transicao_fim_dia(dia_madrugada, false, "Amanhecendo — Dia %d..." % dia_atual)
 			else:
-				dia_atual += 1
 				iniciar_novo_dia()
 			return
 		var dia_concluido: int = dia_atual
@@ -1889,10 +2109,19 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 			mostrar_pensamento("Ainda não terminei o trabalho do dia.", 3.0)
 		# Restaura texto normal após 3 segundos
 		await get_tree().create_timer(3.0).timeout
+		if not is_instance_valid(self) or get_tree() == null or jogo_encerrado:
+			return
 		atualizar_hud()
 
 
+func deve_encerrar_demo_apos_madrugada_dia2() -> bool:
+	return encerrar_demo_apos_madrugada_dia2 and modo_jogo == ModoJogo.HISTORIA
+
+
 func concluir_madrugada_dia2_para_dia3() -> void:
+	if deve_encerrar_demo_apos_madrugada_dia2():
+		executar_encerramento_demo_madrugada_dia2()
+		return
 	evento_madrugada_dia2_ativo = false
 	_transicao_fim_dia_em_andamento = false
 	var dia_concluido: int = dia_atual
@@ -1906,6 +2135,165 @@ func concluir_madrugada_dia2_para_dia3() -> void:
 	if gerenciador_medicamentos != null:
 		gerenciador_medicamentos.limpar_efeitos_diarios()
 	iniciar_novo_dia()
+
+
+func _parar_todos_loops_sonoros_encerramento(tree: SceneTree) -> void:
+	if tree == null:
+		return
+	for g_audio in tree.get_nodes_in_group("gerenciador_audio_mundo"):
+		if g_audio != null and is_instance_valid(g_audio) and g_audio.has_method("parar_tudo_imediato"):
+			g_audio.parar_tudo_imediato()
+	if radio != null and is_instance_valid(radio):
+		if radio.has_method("resetar_ciclo_programacao_dia"):
+			radio.resetar_ciclo_programacao_dia()
+		if radio.has_method("parar_radio"):
+			radio.parar_radio(true)
+	for lareira in tree.get_nodes_in_group("lareiras"):
+		if lareira != null and is_instance_valid(lareira) and lareira.has_method("apagar_imediato"):
+			lareira.apagar_imediato()
+	if tree.current_scene != null:
+		for node in tree.current_scene.find_children("*", "AudioStreamPlayer", true, false):
+			var ap := node as AudioStreamPlayer
+			if ap != null and ap.playing:
+				ap.stop()
+		for node3d in tree.current_scene.find_children("*", "AudioStreamPlayer3D", true, false):
+			var ap3d := node3d as AudioStreamPlayer3D
+			if ap3d != null and ap3d.playing:
+				ap3d.stop()
+
+
+func executar_encerramento_demo_madrugada_dia2() -> void:
+	if _encerramento_demo_em_andamento:
+		return
+	_encerramento_demo_em_andamento = true
+	evento_madrugada_dia2_ativo = false
+	evento_madrugada_ativo = false
+	_transicao_fim_dia_em_andamento = false
+	jogo_encerrado = true
+	Engine.time_scale = 1.0
+
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return
+
+	# Camada preta opaca permanente no topo da raiz para evitar qualquer flash durante a limpeza
+	var layer := CanvasLayer.new()
+	layer.name = "TelaFimDemoLayer"
+	layer.layer = 130
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+
+	var fundo_preto := ColorRect.new()
+	fundo_preto.name = "FundoPretoFimDemo"
+	fundo_preto.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fundo_preto.color = Color(0.0, 0.0, 0.0, 1.0)
+	fundo_preto.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(fundo_preto)
+
+	var centro := CenterContainer.new()
+	centro.name = "CentroFimDemo"
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	centro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(centro)
+
+	var painel := PanelContainer.new()
+	painel.name = "PainelFimDemo"
+	painel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.02, 0.024, 0.88)
+	sb.border_color = Color(0.24, 0.23, 0.22, 0.65)
+	sb.set_border_width_all(1)
+	sb.content_margin_left = 44.0
+	sb.content_margin_right = 44.0
+	sb.content_margin_top = 32.0
+	sb.content_margin_bottom = 32.0
+	painel.add_theme_stylebox_override("panel", sb)
+	painel.modulate.a = 0.0
+	centro.add_child(painel)
+
+	var vbox := VBoxContainer.new()
+	vbox.name = "ConteudoFimDemo"
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 12)
+	painel.add_child(vbox)
+
+	var lbl_titulo := Label.new()
+	lbl_titulo.name = "LabelTituloFimDemo"
+	lbl_titulo.text = "FIM DA DEMO — CONTINUA NO DIA 3..."
+	lbl_titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_titulo.add_theme_font_size_override("font_size", 28)
+	lbl_titulo.add_theme_color_override("font_color", TemaSurvivalHorror.COR_TEXTO_ATIVO)
+	vbox.add_child(lbl_titulo)
+
+	var lbl_sub := Label.new()
+	lbl_sub.name = "LabelSubtituloFimDemo"
+	lbl_sub.text = "Obrigado por jogar Delusio."
+	lbl_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_sub.add_theme_font_size_override("font_size", 16)
+	lbl_sub.add_theme_color_override("font_color", TemaSurvivalHorror.COR_TEXTO_APAGADO)
+	vbox.add_child(lbl_sub)
+
+	tree.root.add_child(layer)
+
+	# Limpa imediatamente instâncias do monstro, alertas vermelhos, vinhetas e loops sonoros
+	if controlador_madrugada_dia2 != null and is_instance_valid(controlador_madrugada_dia2) and controlador_madrugada_dia2.has_method("limpar_para_fim_demo"):
+		controlador_madrugada_dia2.limpar_para_fim_demo()
+	_desativar_ameacas_e_eventos_noite()
+	_desativar_gatilhos_madrugada()
+	_fechar_interfaces_modais()
+	_atualizar_raio_localizador()
+
+	var p := tree.get_first_node_in_group("player")
+	if p != null and is_instance_valid(p):
+		if p.has_method("definir_controle_travado"):
+			p.definir_controle_travado(true)
+		if p.has_method("forcar_apagar_lanterna"):
+			p.forcar_apagar_lanterna(true, false)
+
+	var hud_node := tree.get_first_node_in_group("hud")
+	if hud_node == null and tree.current_scene != null:
+		hud_node = tree.current_scene.get_node_or_null("Hud")
+	if hud_node != null and hud_node.has_method("limpar_efeitos_para_fim_demo"):
+		hud_node.limpar_efeitos_para_fim_demo()
+
+	_parar_todos_loops_sonoros_encerramento(tree)
+
+	if DisplayServer.get_name() == "headless":
+		painel.modulate.a = 1.0
+		await tree.create_timer(0.15, true, false, true).timeout
+	else:
+		var tw_in := layer.create_tween()
+		tw_in.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw_in.tween_property(painel, "modulate:a", 1.0, 1.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		await tw_in.finished
+		if not is_instance_valid(self) or get_tree() == null:
+			if is_instance_valid(layer):
+				layer.queue_free()
+			return
+		await tree.create_timer(4.5, true, false, true).timeout
+
+	if not is_instance_valid(self) or get_tree() == null:
+		if is_instance_valid(layer):
+			layer.queue_free()
+		return
+
+	Engine.time_scale = 1.0
+	tree.paused = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	GameManager.definir_modo_jogo(ModoJogo.HISTORIA)
+
+	if DisplayServer.get_name() == "headless":
+		if is_instance_valid(layer):
+			layer.queue_free()
+	else:
+		var tw_out := layer.create_tween()
+		tw_out.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw_out.tween_interval(0.05)
+		tw_out.tween_property(layer.get_node("FundoPretoFimDemo"), "color:a", 0.0, 0.35)
+		tw_out.parallel().tween_property(painel, "modulate:a", 0.0, 0.25)
+		tw_out.tween_callback(layer.queue_free)
+
+	if ResourceLoader.exists(CENA_MENU_PRINCIPAL_PATH):
+		tree.change_scene_to_file(CENA_MENU_PRINCIPAL_PATH)
 
 
 func _executar_transicao_fim_dia(dia_concluido: int, entrar_pesadelo: bool, texto_custom: String = "") -> void:

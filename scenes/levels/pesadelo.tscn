@@ -104,11 +104,18 @@ offset_right = 375.0
 offset_bottom = 105.0
 
 [node name="ColorRect" type="ColorRect" parent="Hud" unique_id=569641083]
-offset_left = 572.0
-offset_top = 305.0
-offset_right = 612.0
-offset_bottom = 345.0
-scale = Vector2(0.13650861, 0.08885167)
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -2.5
+offset_top = -2.5
+offset_right = 2.5
+offset_bottom = 2.5
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
 [node name="CanvasLayer_Pausa" parent="." unique_id=748696965 instance=ExtResource("5_pausa")]
 

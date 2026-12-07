@@ -110,6 +110,8 @@ func _atualizar_disponibilidade_por_dia(dia: int) -> void:
 
 	visible = disponivel
 	interacao_ativa = disponivel
+	set_process(disponivel)
+	set_physics_process(disponivel)
 	_definir_colisao(disponivel)
 
 	var player := _resolver_player(null)

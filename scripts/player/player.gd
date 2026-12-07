@@ -52,6 +52,9 @@ const CENA_BALDE_MAO: PackedScene = preload("res://assets/props/balde/balde_drea
 const CENA_ARMADILHA_MAO: PackedScene = preload("res://assets/armadilha de urso/armadilha_urso_dread_fields.glb")
 const TEX_TRIGO_COLHIDO: Texture2D = preload("res://assets/props/celeiro/tex_trigo_colhido_dread.png")
 const TEX_MADEIRA_TABUAS: Texture2D = preload("res://assets/props/celeiro/tex_madeira_baia_dread.png")
+const MAT_FOICE_MADEIRA: Material = preload("res://materials/props/mat_foice_madeira.tres")
+const MAT_FOICE_FERRO: Material = preload("res://materials/props/mat_foice_ferro.tres")
+const SCRIPT_MACHADO_VISUAL: Script = preload("res://scripts/player/machado_visual.gd")
 
 var tem_foice: bool = false
 var tem_machado: bool = false
@@ -71,9 +74,11 @@ var _rot_foice_base: Vector3 = Vector3(-0.18, 0.25, 0.15)
 
 @export_category("Câmera")
 @export var sensibilidade_mouse: float = 0.002
+@export var sensibilidade_controle: float = 2.4
 var rotacao_x_camera: float = 0.0
 var olhando_para_tras: bool = false
 var _rotacao_y_olhar_tras: float = 0.0
+var _ultima_direcao_analogica_seq: int = -1
 
 @export_category("Balanço de Câmera (Head Bobbing)")
 @export var balanco_ativo: bool = true
@@ -119,10 +124,23 @@ var debug_noclip_ativo: bool = false
 var debug_multiplicador_velocidade: float = 1.0
 var debug_lanterna_sempre_livre: bool = true
 @onready var _colisao_corpo: CollisionShape3D = get_node_or_null("CollisionShape3D") as CollisionShape3D
+var _ultimo_fator_lanterna_aplicado: float = -1.0
+var _ultimo_particulas_lanterna: int = -1
+var _reticula_interagivel_cache: int = -1
+var _camera_em_repouso: bool = true
 
 
 func _ready() -> void:
 	add_to_group("player")
+	GameManager.garantir_mapeamento_controle_xbox()
+	BancoAudioDelusio.precarregar_sfx([
+		&"passo_terra",
+		&"passo_madeira",
+		&"lanterna_ligar",
+		&"lanterna_desligar",
+		&"lanterna_bloqueada",
+		&"hotbar_troca"
+	])
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	if camera:
 		posicao_original_camera = camera.transform.origin
@@ -259,26 +277,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	# Controle de rotação da câmera pelo mouse
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		if esta_olhando_janela():
-			var lim_y := deg_to_rad(45.0)
-			var lim_p := deg_to_rad(25.0)
-			_rot_janela_yaw = clampf(_rot_janela_yaw - event.relative.x * sensibilidade_mouse, -lim_y, lim_y)
-			_rot_janela_pitch = clampf(_rot_janela_pitch - event.relative.y * sensibilidade_mouse, -lim_p, lim_p)
-			_atualizar_camera_janela()
-		elif olhando_para_tras:
-			var limite_pan := deg_to_rad(LIMITE_PAN_OLHAR_TRAS_GRAUS)
-			_rotacao_y_olhar_tras = clamp(_rotacao_y_olhar_tras - event.relative.x * sensibilidade_mouse, -limite_pan, limite_pan)
-			rotacao_x_camera -= event.relative.y * sensibilidade_mouse
-			rotacao_x_camera = clamp(rotacao_x_camera, deg_to_rad(-85.0), deg_to_rad(85.0))
-			_atualizar_rotacao_camera()
-		else:
-			rotate_y(-event.relative.x * sensibilidade_mouse)
-			rotacao_x_camera -= event.relative.y * sensibilidade_mouse
-			rotacao_x_camera = clamp(rotacao_x_camera, deg_to_rad(-85.0), deg_to_rad(85.0))
-			_atualizar_rotacao_camera()
+		_aplicar_rotacao_camera_delta(event.relative.x * sensibilidade_mouse, event.relative.y * sensibilidade_mouse)
 
 	# Alternar captura do cursor do mouse
-	if event.is_action_pressed("ui_cancel"):
+	if event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -287,8 +289,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_tentar_rocar_plantacao()
 		else:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	elif InputMap.has_action(&"primary_action") and event.is_action_pressed(&"primary_action"):
+		if not _tentar_rachar_lenha_mirando():
+			_tentar_rocar_plantacao()
 
-	# Se estiver espiando pela janela, sair com [E], [Esc] ou Botão Direito
+	# Se estiver espiando pela janela, sair com [E]/[A], [Esc]/[B] ou Botão Direito
 	if esta_olhando_janela():
 		var quer_sair_janela: bool = event.is_action_pressed("interact") or event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT)
 		if quer_sair_janela:
@@ -314,38 +319,23 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	# Se estiver no desafio de sequência direcional
 	if esta_em_interacao_sequencia():
-		# Cancelar com Botão Direito do Mouse ou Backspace
+		# Cancelar com Botão Direito do Mouse, Backspace ou Botão B / ui_cancel
 		if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT) \
-		or (event is InputEventKey and event.pressed and event.keycode == KEY_BACKSPACE):
+		or (event is InputEventKey and event.pressed and event.keycode == KEY_BACKSPACE) \
+		or event.is_action_pressed("ui_cancel"):
+			_ultima_direcao_analogica_seq = -1
 			cancelar_interacao_sequencia()
 			get_viewport().set_input_as_handled()
 			return
 
-		# Teclas direcionais (WASD e Setas)
-		var eh_cima: bool = event.is_action_pressed("move_forward") or event.is_action_pressed("ui_up") or (event is InputEventKey and event.pressed and (event.keycode == KEY_UP or event.keycode == KEY_W))
-		var eh_baixo: bool = event.is_action_pressed("move_back") or event.is_action_pressed("ui_down") or (event is InputEventKey and event.pressed and (event.keycode == KEY_DOWN or event.keycode == KEY_S))
-		var eh_esq: bool = event.is_action_pressed("move_left") or event.is_action_pressed("ui_left") or (event is InputEventKey and event.pressed and (event.keycode == KEY_LEFT or event.keycode == KEY_A))
-		var eh_dir: bool = event.is_action_pressed("move_right") or event.is_action_pressed("ui_right") or (event is InputEventKey and event.pressed and (event.keycode == KEY_RIGHT or event.keycode == KEY_D))
-
-		if eh_cima:
-			submeter_direcao_sequencia(SequenciaDirecionalDesafio.Direcao.CIMA)
-			get_viewport().set_input_as_handled()
-			return
-		elif eh_baixo:
-			submeter_direcao_sequencia(SequenciaDirecionalDesafio.Direcao.BAIXO)
-			get_viewport().set_input_as_handled()
-			return
-		elif eh_esq:
-			submeter_direcao_sequencia(SequenciaDirecionalDesafio.Direcao.ESQUERDA)
-			get_viewport().set_input_as_handled()
-			return
-		elif eh_dir:
-			submeter_direcao_sequencia(SequenciaDirecionalDesafio.Direcao.DIREITA)
+		var dir_submetida := _resolver_direcao_sequencia_evento(event)
+		if dir_submetida != -1:
+			submeter_direcao_sequencia(dir_submetida)
 			get_viewport().set_input_as_handled()
 			return
 
-		# Bloqueia interação e hotbar durante a sequência, mas permite lanterna
-		if event.is_action_pressed("flashlight"):
+		# Bloqueia interação e hotbar durante a sequência, mas permite lanterna no botão Y
+		if event.is_action_pressed("flashlight") and not (event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_DPAD_UP):
 			alternar_lanterna()
 		return
 
@@ -356,6 +346,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Tecla da Lanterna
 	if event.is_action_pressed("flashlight"):
 		alternar_lanterna()
+
+	# Ciclo da hotbar via LB / RB no controle
+	if InputMap.has_action(&"hotbar_prev") and event.is_action_pressed(&"hotbar_prev"):
+		_trocar_slot_hotbar_ciclo(-1)
+	elif InputMap.has_action(&"hotbar_next") and event.is_action_pressed(&"hotbar_next"):
+		_trocar_slot_hotbar_ciclo(1)
 
 	# Seleção dos seis espaços da hotbar.
 	for indice in range(HOTBAR_SLOTS):
@@ -557,6 +553,99 @@ func selecionar_slot(indice: int) -> void:
 	hotbar_selecionada.emit(indice)
 
 
+func _trocar_slot_hotbar_ciclo(passo: int) -> void:
+	for _i in range(HOTBAR_SLOTS):
+		var candidato := posmod(_indice_slot_selecionado + passo * (_i + 1), HOTBAR_SLOTS)
+		if _slots_hotbar[candidato]["id"] == &"lanterna" and not lanterna_desbloqueada:
+			continue
+		selecionar_slot(candidato)
+		return
+
+
+func _aplicar_rotacao_camera_delta(delta_yaw: float, delta_pitch: float) -> void:
+	if esta_olhando_janela():
+		var lim_y := deg_to_rad(45.0)
+		var lim_p := deg_to_rad(25.0)
+		_rot_janela_yaw = clampf(_rot_janela_yaw - delta_yaw, -lim_y, lim_y)
+		_rot_janela_pitch = clampf(_rot_janela_pitch - delta_pitch, -lim_p, lim_p)
+		_atualizar_camera_janela()
+	elif olhando_para_tras:
+		var limite_pan := deg_to_rad(LIMITE_PAN_OLHAR_TRAS_GRAUS)
+		_rotacao_y_olhar_tras = clamp(_rotacao_y_olhar_tras - delta_yaw, -limite_pan, limite_pan)
+		rotacao_x_camera = clamp(rotacao_x_camera - delta_pitch, deg_to_rad(-85.0), deg_to_rad(85.0))
+		_atualizar_rotacao_camera()
+	else:
+		rotate_y(-delta_yaw)
+		rotacao_x_camera = clamp(rotacao_x_camera - delta_pitch, deg_to_rad(-85.0), deg_to_rad(85.0))
+		_atualizar_rotacao_camera()
+
+
+func aplicar_olhar_controle(look_vec: Vector2, delta: float) -> void:
+	if look_vec.length_squared() <= 0.0001 or delta <= 0.0:
+		return
+	var mag := clampf(look_vec.length(), 0.0, 1.0)
+	var curva := look_vec * mag
+	_aplicar_rotacao_camera_delta(
+		curva.x * sensibilidade_controle * delta,
+		curva.y * sensibilidade_controle * delta
+	)
+
+
+func _resolver_direcao_sequencia_evento(event: InputEvent) -> int:
+	if event is InputEventJoypadMotion:
+		var jm := event as InputEventJoypadMotion
+		if jm.axis != JOY_AXIS_LEFT_X and jm.axis != JOY_AXIS_LEFT_Y:
+			return -1
+		var stick := Vector2(
+			Input.get_joy_axis(jm.device, JOY_AXIS_LEFT_X),
+			Input.get_joy_axis(jm.device, JOY_AXIS_LEFT_Y)
+		)
+		if stick.length_squared() < 0.01:
+			stick = Vector2(
+				jm.axis_value if jm.axis == JOY_AXIS_LEFT_X else 0.0,
+				jm.axis_value if jm.axis == JOY_AXIS_LEFT_Y else 0.0
+			)
+		var mag := stick.length()
+		if mag < 0.35:
+			_ultima_direcao_analogica_seq = -1
+			return -1
+		if mag < 0.62:
+			return -1
+		var dir_stick: int = -1
+		if absf(stick.y) >= absf(stick.x):
+			dir_stick = SequenciaDirecionalDesafio.Direcao.CIMA if stick.y < 0.0 else SequenciaDirecionalDesafio.Direcao.BAIXO
+		else:
+			dir_stick = SequenciaDirecionalDesafio.Direcao.ESQUERDA if stick.x < 0.0 else SequenciaDirecionalDesafio.Direcao.DIREITA
+		if dir_stick == _ultima_direcao_analogica_seq:
+			return -1
+		_ultima_direcao_analogica_seq = dir_stick
+		return dir_stick
+
+	if event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		if not jb.pressed:
+			return -1
+		match jb.button_index:
+			JOY_BUTTON_DPAD_UP:
+				return SequenciaDirecionalDesafio.Direcao.CIMA
+			JOY_BUTTON_DPAD_DOWN:
+				return SequenciaDirecionalDesafio.Direcao.BAIXO
+			JOY_BUTTON_DPAD_LEFT:
+				return SequenciaDirecionalDesafio.Direcao.ESQUERDA
+			JOY_BUTTON_DPAD_RIGHT:
+				return SequenciaDirecionalDesafio.Direcao.DIREITA
+
+	if event.is_action_pressed("move_forward") or event.is_action_pressed("ui_up") or (event is InputEventKey and event.pressed and (event.keycode == KEY_UP or event.keycode == KEY_W)):
+		return SequenciaDirecionalDesafio.Direcao.CIMA
+	if event.is_action_pressed("move_back") or event.is_action_pressed("ui_down") or (event is InputEventKey and event.pressed and (event.keycode == KEY_DOWN or event.keycode == KEY_S)):
+		return SequenciaDirecionalDesafio.Direcao.BAIXO
+	if event.is_action_pressed("move_left") or event.is_action_pressed("ui_left") or (event is InputEventKey and event.pressed and (event.keycode == KEY_LEFT or event.keycode == KEY_A)):
+		return SequenciaDirecionalDesafio.Direcao.ESQUERDA
+	if event.is_action_pressed("move_right") or event.is_action_pressed("ui_right") or (event is InputEventKey and event.pressed and (event.keycode == KEY_RIGHT or event.keycode == KEY_D)):
+		return SequenciaDirecionalDesafio.Direcao.DIREITA
+	return -1
+
+
 func adicionar_item(id: StringName, quantidade: int) -> int:
 	if quantidade <= 0:
 		return 0
@@ -682,7 +771,11 @@ func _atualizar_particulas_lanterna() -> void:
 	if particulas_poeira_lanterna == null or not is_instance_valid(particulas_poeira_lanterna):
 		return
 	var noite: bool = GameManager.instance != null and GameManager.instance.horario_atual == 2
-	particulas_poeira_lanterna.emitting = esta_com_lanterna_acesa() and noite and is_inside_tree()
+	var deve_emitir := esta_com_lanterna_acesa() and noite and is_inside_tree()
+	var estado_int := 1 if deve_emitir else 0
+	if estado_int != _ultimo_particulas_lanterna:
+		_ultimo_particulas_lanterna = estado_int
+		particulas_poeira_lanterna.emitting = deve_emitir
 
 
 func calcular_fator_instabilidade_lanterna(distancia: float) -> float:
@@ -692,11 +785,15 @@ func calcular_fator_instabilidade_lanterna(distancia: float) -> float:
 
 
 func _processar_instabilidade_lanterna(delta: float) -> void:
-	_cooldown_dica_lanterna = maxf(0.0, _cooldown_dica_lanterna - delta)
+	if _cooldown_dica_lanterna > 0.0:
+		_cooldown_dica_lanterna = maxf(0.0, _cooldown_dica_lanterna - delta)
 	if luz_lanterna == null or not is_instance_valid(luz_lanterna) or not _lanterna_equipada or not _luz_lanterna_acesa:
 		return
 
 	var fator := clampf(fator_interferencia_lanterna_externo, 0.0, 1.5)
+	if is_equal_approx(fator, _ultimo_fator_lanterna_aplicado):
+		return
+	_ultimo_fator_lanterna_aplicado = fator
 	luz_lanterna.light_energy = _energia_base_lanterna * fator
 	if luz_preenchimento_lanterna != null and is_instance_valid(luz_preenchimento_lanterna):
 		luz_preenchimento_lanterna.light_energy = 0.45 * fator
@@ -704,6 +801,7 @@ func _processar_instabilidade_lanterna(delta: float) -> void:
 
 func definir_interferencia_lanterna(fator: float) -> void:
 	fator_interferencia_lanterna_externo = clampf(fator, 0.0, 1.5)
+	_ultimo_fator_lanterna_aplicado = fator_interferencia_lanterna_externo
 	if luz_lanterna != null and is_instance_valid(luz_lanterna) and _lanterna_equipada and _luz_lanterna_acesa:
 		luz_lanterna.light_energy = _energia_base_lanterna * fator_interferencia_lanterna_externo
 	if luz_preenchimento_lanterna != null and is_instance_valid(luz_preenchimento_lanterna):
@@ -797,8 +895,8 @@ func _garantir_foice_mao() -> void:
 	_foice_mao = camera.get_node_or_null("FoiceMao") as Node3D
 	if _foice_mao != null:
 		_rot_foice_base = _foice_mao.rotation
-		var mat_madeira := load("res://materials/props/mat_foice_madeira.tres") as Material
-		var mat_ferro := load("res://materials/props/mat_foice_ferro.tres") as Material
+		var mat_madeira := MAT_FOICE_MADEIRA
+		var mat_ferro := MAT_FOICE_FERRO
 		for child in _foice_mao.find_children("*", "MeshInstance3D", true, false):
 			var mi := child as MeshInstance3D
 			if mi != null and mi.mesh != null:
@@ -909,6 +1007,24 @@ func desequipar_machado() -> void:
 	_atualizar_aparencia_machado()
 
 
+## Limpa ferramentas, props carregados e travas temporárias ao iniciar um novo dia.
+func limpar_estado_itens_dia() -> void:
+	if esta_em_interacao_sequencia():
+		cancelar_interacao_sequencia()
+	if esta_olhando_janela():
+		sair_vigilia_janela()
+	if esta_escondido():
+		sair_esconderijo()
+	desequipar_foice()
+	desequipar_machado()
+	definir_balde_visual(false, false)
+	definir_trigo_visual(false)
+	definir_tabuas_visual(false)
+	definir_armadilha_visual(false)
+	desbloquear_interferencia_lanterna()
+	definir_controle_travado(false)
+
+
 func esta_com_machado_selecionado() -> bool:
 	return tem_machado and _slots_hotbar[_indice_slot_selecionado]["id"] == &"machado"
 
@@ -932,8 +1048,7 @@ func _garantir_machado_visual() -> Node3D:
 		return null
 	var machado := camera.get_node_or_null("MachadoPlayer") as Node3D
 	if machado == null:
-		var script_machado := load("res://scripts/player/machado_visual.gd")
-		machado = MachadoVisual.new() if script_machado != null else Node3D.new()
+		machado = MachadoVisual.new() if SCRIPT_MACHADO_VISUAL != null else Node3D.new()
 		machado.name = "MachadoPlayer"
 		machado.position = Vector3(0.32, -0.24, -0.46)
 		machado.rotation = Vector3(-0.15, 0.2, 0.08)
@@ -1246,10 +1361,10 @@ func _atualizar_reticula() -> void:
 		_prompt_interagivel_focado = novo_prompt
 		interagivel_focado_alterado.emit(_interagivel_focado)
 
-	if interagivel:
-		reticula.color = Color.GREEN
-	else:
-		reticula.color = Color.WHITE
+	var estado_reticula := 1 if interagivel else 0
+	if estado_reticula != _reticula_interagivel_cache:
+		_reticula_interagivel_cache = estado_reticula
+		reticula.color = Color.GREEN if interagivel else Color.WHITE
 
 
 func _physics_process(delta: float) -> void:
@@ -1280,7 +1395,17 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 
-	if esta_escondido() or esta_olhando_janela():
+	if esta_escondido():
+		velocity.x = move_toward(velocity.x, 0, velocidade_andar)
+		velocity.z = move_toward(velocity.z, 0, velocidade_andar)
+		move_and_slide()
+		return
+
+	# Rotação suave da câmera pelo Analógico Direito do controle
+	var look_vec := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	aplicar_olhar_controle(look_vec, delta)
+
+	if esta_olhando_janela():
 		velocity.x = move_toward(velocity.x, 0, velocidade_andar)
 		velocity.z = move_toward(velocity.z, 0, velocidade_andar)
 		move_and_slide()
@@ -1297,11 +1422,13 @@ func _physics_process(delta: float) -> void:
 	var vel_atual := vel_base * mult_dbg
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var direcao := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+	var mag_mov := clampf(input_dir.length(), 0.0, 1.0)
+	var direcao := transform.basis * Vector3(input_dir.x, 0, input_dir.y)
 
-	if direcao:
-		velocity.x = direcao.x * vel_atual
-		velocity.z = direcao.z * vel_atual
+	if direcao.length_squared() > 0.0001 and mag_mov > 0.0:
+		var dir_norm := direcao.normalized()
+		velocity.x = dir_norm.x * vel_atual * mag_mov
+		velocity.z = dir_norm.z * vel_atual * mag_mov
 	else:
 		velocity.x = move_toward(velocity.x, 0, vel_atual)
 		velocity.z = move_toward(velocity.z, 0, vel_atual)
@@ -1343,9 +1470,15 @@ func _processar_balanco_camera(delta: float, input_dir: Vector2, esta_correndo: 
 		var bob_x := cos(tempo_balanco) * amplitude_horizontal
 
 		camera.transform.origin = posicao_original_camera + Vector3(bob_x, bob_y, 0)
+		_camera_em_repouso = false
 	else:
 		tempo_balanco = 0.0
-		camera.transform.origin = camera.transform.origin.lerp(posicao_original_camera, delta * 8.0)
+		if not _camera_em_repouso:
+			if camera.transform.origin.distance_squared_to(posicao_original_camera) <= 0.000001:
+				camera.transform.origin = posicao_original_camera
+				_camera_em_repouso = true
+			else:
+				camera.transform.origin = camera.transform.origin.lerp(posicao_original_camera, delta * 8.0)
 
 
 func _pode_usar_debug_livre() -> bool:

@@ -16,6 +16,7 @@ var ativa: bool = false
 
 func _ready() -> void:
 	add_to_group("monstros_noturnos")
+	desativar()
 
 
 func ativar() -> void:

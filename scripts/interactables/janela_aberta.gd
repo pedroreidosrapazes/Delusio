@@ -97,12 +97,16 @@ func _atualizar_estado_por_dia(dia: int) -> void:
 		# A janela já foi pregada com tábuas no Dia 2; permanece fechada e fora das tarefas do Dia 3.
 		janela_fechada = true
 		interacao_ativa = false
+		set_process(false)
+		set_physics_process(false)
 		_definir_colisao_interacao(false)
 		_definir_tabuas_instaladas(true)
 		return
 	janela_fechada = false
 	var ativo_no_dia := dia == 2
 	interacao_ativa = ativo_no_dia
+	set_process(ativo_no_dia)
+	set_physics_process(ativo_no_dia)
 	_definir_colisao_interacao(ativo_no_dia)
 	_definir_tabuas_instaladas(false)
 

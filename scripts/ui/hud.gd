@@ -14,12 +14,15 @@ const PAINEL_LISTA_TAREFAS := preload("res://scripts/ui/painel_lista_tarefas.gd"
 const LEGENDA_RADIO_UI := preload("res://scripts/ui/legenda_radio_ui.gd")
 const TELA_GAME_OVER := preload("res://scripts/ui/tela_game_over.gd")
 const PAINEL_DEBUG_MODE := preload("res://scripts/ui/painel_debug_mode.gd")
+const TELA_APRESENTACAO_PREVIA := preload("res://scripts/ui/tela_apresentacao_previa.gd")
 
 @onready var label_tarefas: Label = $LabelTarefas
 @onready var reticula: ColorRect = $ColorRect
 
 @export var player: Player
 @export var permitir_atalhos_debug_em_historia: bool = false
+
+var usando_controle: bool = false
 
 var _barra: Control
 var _slots: Array[Dictionary] = []
@@ -46,6 +49,7 @@ var _label_estado_lanterna: Label
 var _label_banner_noite: Label
 var _alvo_focado_atual: Interactable = null
 var menu_medicamentos: MenuEscolhaMedicamentos = null
+var _tela_apresentacao_previa: TelaApresentacaoPrevia = null
 var painel_leitura: PainelLeituraDocumento = null
 var _tela_game_over: TelaGameOver = null
 var _painel_debug: Control = null
@@ -70,10 +74,20 @@ var _tween_vinheta_madrugada: Tween = null
 var _flash_estatica_madrugada: ColorRect = null
 var _tween_banner_noite: Tween = null
 var _corte_preto_jumpscare: ColorRect = null
+var _ultimo_texto_tarefas: String = ""
+var _ultimo_texto_timer_dia: String = ""
+var _ultimo_horario_timer_dia: int = -1
+var _ultimo_texto_indicador_lanterna: String = ""
+var _ultimo_visivel_indicador_lanterna: int = -1
+var _ultimo_acesa_indicador_lanterna: int = -1
+var _ultimo_texto_prompt: String = ""
+var _ultimo_texto_dica_debug: String = ""
+var _ultimo_visivel_dica_debug: int = -1
 
 
 func _ready() -> void:
 	layer = 1
+	_centralizar_reticula()
 
 	_criar_filtro_delusio()
 	_criar_painel_sequencia()
@@ -86,6 +100,7 @@ func _ready() -> void:
 	_criar_label_pensamento()
 	_criar_label_dica_intro()
 	_criar_menu_medicamentos()
+	_criar_tela_apresentacao_previa()
 	_criar_painel_leitura()
 	_criar_tela_game_over()
 	_criar_painel_debug()
@@ -113,6 +128,9 @@ func _ready() -> void:
 			GameManager.instance.pensamento_exibido.connect(mostrar_pensamento)
 		if GameManager.instance.has_signal("lanterna_liberada_ao_escurecer"):
 			GameManager.instance.lanterna_liberada_ao_escurecer.connect(_ao_lanterna_liberada_ao_escurecer)
+		if GameManager.instance.has_signal("dispositivo_entrada_alterado"):
+			GameManager.instance.dispositivo_entrada_alterado.connect(_ao_dispositivo_entrada_alterado)
+		_ao_dispositivo_entrada_alterado(GameManager.instance.usando_controle or GameManager.usando_controle_global)
 		if _filtro_delusio:
 			_filtro_delusio.definir_estado_horario(GameManager.instance.horario_atual, true)
 		if GameManager.instance.em_pesadelo:
@@ -120,11 +138,12 @@ func _ready() -> void:
 		elif (
 			DisplayServer.get_name() != "headless"
 			and not GameManager.instance.evento_madrugada_ativo
+			and not GameManager.instance.evento_madrugada_dia2_ativo
 			and GameManager.instance.horario_atual == 0
 			and not GameManager.instance.jogo_encerrado
 			and not (GameManager.instance.has_method("esta_em_sandbox_debug") and GameManager.instance.esta_em_sandbox_debug())
 		):
-			call_deferred("abrir_menu_medicamentos")
+			call_deferred("_iniciar_fluxo_abertura_manha")
 	if player:
 		player.hotbar_alterada.connect(_sincronizar_hotbar)
 		player.hotbar_selecionada.connect(_ao_selecionar_slot)
@@ -149,6 +168,24 @@ func _ready() -> void:
 	if GameManager.instance != null and GameManager.instance.em_pesadelo:
 		_ocultar_interface_fazenda_em_pesadelo()
 	call_deferred("_aplicar_configuracoes_salvas")
+
+
+func _centralizar_reticula() -> void:
+	if reticula == null:
+		return
+	reticula.set_anchors_preset(Control.PRESET_CENTER)
+	reticula.anchor_left = 0.5
+	reticula.anchor_top = 0.5
+	reticula.anchor_right = 0.5
+	reticula.anchor_bottom = 0.5
+	reticula.offset_left = -2.5
+	reticula.offset_top = -2.5
+	reticula.offset_right = 2.5
+	reticula.offset_bottom = 2.5
+	reticula.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	reticula.grow_vertical = Control.GROW_DIRECTION_BOTH
+	reticula.scale = Vector2.ONE
+	reticula.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func _aplicar_configuracoes_salvas() -> void:
@@ -220,7 +257,7 @@ func _criar_painel_lista_tarefas() -> void:
 		_label_dica_lista_tarefas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_label_dica_lista_tarefas.add_theme_font_size_override("font_size", 12)
 		_label_dica_lista_tarefas.add_theme_color_override("font_color", TemaSurvivalHorror.COR_STATUS_AMBAR)
-		_label_dica_lista_tarefas.text = "[X] Lista de Tarefas"
+		_label_dica_lista_tarefas.text = "%s Lista de Tarefas" % obter_etiqueta_acao(&"caderno_tarefas")
 		_label_dica_lista_tarefas.visible = caderno_habilitado
 		add_child(_label_dica_lista_tarefas)
 
@@ -244,8 +281,65 @@ func alternar_lista_tarefas() -> void:
 	if _painel_lista_tarefas == null:
 		_criar_painel_lista_tarefas()
 	_painel_lista_tarefas.alternar()
-	if _label_dica_lista_tarefas != null:
-		_label_dica_lista_tarefas.text = "[X] Ocultar Tarefas" if _painel_lista_tarefas.esta_aberta() else "[X] Lista de Tarefas"
+	_atualizar_dica_lista_tarefas()
+
+
+func _atualizar_dica_lista_tarefas() -> void:
+	if _label_dica_lista_tarefas == null:
+		return
+	var acao_txt := obter_etiqueta_acao(&"caderno_tarefas")
+	var aberta := _painel_lista_tarefas != null and _painel_lista_tarefas.esta_aberta()
+	_label_dica_lista_tarefas.text = "%s Ocultar Tarefas" % acao_txt if aberta else "%s Lista de Tarefas" % acao_txt
+
+
+func obter_etiqueta_acao(acao: StringName) -> String:
+	if usando_controle:
+		match acao:
+			&"interact":
+				return "[A]"
+			&"flashlight":
+				return "[Y]"
+			&"primary_action":
+				return "[RT]"
+			&"run":
+				return "[LS]"
+			&"caderno_tarefas":
+				return "[View]"
+			&"pause":
+				return "[Menu]"
+			&"ui_cancel":
+				return "[B]"
+			&"hotbar":
+				return "[LB/RB]"
+	match acao:
+		&"interact":
+			return "[E]"
+		&"flashlight":
+			return "[F]"
+		&"primary_action":
+			return "[Clique Esq]"
+		&"run":
+			return "[Shift]"
+		&"caderno_tarefas":
+			return "[X]"
+		&"pause", &"ui_cancel":
+			return "[Esc]"
+		&"hotbar":
+			return "[1-6]"
+	return ""
+
+
+func _ao_dispositivo_entrada_alterado(novo_usando_controle: bool) -> void:
+	usando_controle = novo_usando_controle
+	_atualizar_prompt_interacao()
+	_atualizar_indicador_lanterna()
+	_atualizar_dica_lista_tarefas()
+	if not _slots.is_empty() and _slots[0].has("badge_f"):
+		var badge_f := _slots[0]["badge_f"] as Label
+		if badge_f != null:
+			badge_f.text = obter_etiqueta_acao(&"flashlight")
+	if _painel_lista_tarefas != null and _painel_lista_tarefas.esta_aberta():
+		_painel_lista_tarefas.atualizar_lista()
 
 
 func _ocultar_interface_fazenda_em_pesadelo() -> void:
@@ -314,11 +408,88 @@ func _ao_finalizar_menu_medicamentos(_opcao: int, _resultado: Dictionary) -> voi
 	_tentar_exibir_pensamento_pendente()
 
 
+func _criar_tela_apresentacao_previa() -> void:
+	if _tela_apresentacao_previa != null:
+		return
+	_tela_apresentacao_previa = TELA_APRESENTACAO_PREVIA.new()
+	_tela_apresentacao_previa.name = "TelaApresentacaoPrevia"
+	if not _tela_apresentacao_previa.apresentacao_concluida.is_connected(_ao_apresentacao_previa_concluida):
+		_tela_apresentacao_previa.apresentacao_concluida.connect(_ao_apresentacao_previa_concluida)
+	if not _tela_apresentacao_previa.visibility_changed.is_connected(_ao_alterar_visibilidade_apresentacao_previa):
+		_tela_apresentacao_previa.visibility_changed.connect(_ao_alterar_visibilidade_apresentacao_previa)
+	add_child(_tela_apresentacao_previa)
+
+
+func _ao_alterar_visibilidade_apresentacao_previa() -> void:
+	if _tela_apresentacao_previa != null and _tela_apresentacao_previa.visible:
+		if _barra:
+			_barra.hide()
+		if _temporizador:
+			_temporizador.stop()
+		if _legenda_radio:
+			_legenda_radio.visible = false
+	elif menu_medicamentos == null or not menu_medicamentos.visible:
+		if _legenda_radio:
+			_legenda_radio.visible = true
+			_legenda_radio.atualizar_posicionamento_hotbar()
+	_atualizar_prompt_interacao()
+
+
+func _deve_exibir_apresentacao_previa(gerente: GameManager) -> bool:
+	return (
+		gerente != null
+		and gerente.modo_jogo == GameManager.ModoJogo.HISTORIA
+		and gerente.dia_atual == 1
+		and not gerente.apresentacao_previa_concluida_dia1
+	)
+
+
+func _iniciar_fluxo_abertura_manha(forcar_prologo_em_headless: bool = false) -> void:
+	var gerente := GameManager.instance
+	if gerente == null:
+		return
+	if gerente.jogo_encerrado or gerente.em_pesadelo or gerente.evento_madrugada_ativo or gerente.evento_madrugada_dia2_ativo or gerente.horario_atual != 0:
+		return
+	if DisplayServer.get_name() == "headless" and not forcar_prologo_em_headless:
+		return
+	if gerente.has_method("esta_em_sandbox_debug") and gerente.esta_em_sandbox_debug():
+		return
+
+	if _deve_exibir_apresentacao_previa(gerente):
+		gerente.apresentacao_previa_concluida_dia1 = true
+		_aguardando_banner_noite = false
+		_criar_tela_apresentacao_previa()
+		_ocultar_pensamento_imediato()
+		if _tela_apresentacao_previa != null:
+			_tela_apresentacao_previa.abrir()
+		return
+
+	if _tela_apresentacao_previa != null and _tela_apresentacao_previa.esta_ativa():
+		return
+	_aguardando_banner_noite = false
+	abrir_menu_medicamentos()
+
+
+func _ao_apresentacao_previa_concluida() -> void:
+	var gerente := GameManager.instance
+	if gerente != null and (gerente.jogo_encerrado or gerente.em_pesadelo or gerente.evento_madrugada_ativo or gerente.evento_madrugada_dia2_ativo or gerente.horario_atual != 0):
+		return
+	abrir_menu_medicamentos()
+
+
+func obter_tela_apresentacao_previa() -> TelaApresentacaoPrevia:
+	return _tela_apresentacao_previa
+
+
 func abrir_menu_medicamentos(vidros: Dictionary = {}) -> void:
-	if GameManager.instance != null and (GameManager.instance.em_pesadelo or GameManager.instance.evento_madrugada_ativo or GameManager.instance.jogo_encerrado):
+	if _tela_apresentacao_previa != null and _tela_apresentacao_previa.esta_ativa():
+		return
+	if GameManager.instance != null and (GameManager.instance.em_pesadelo or GameManager.instance.evento_madrugada_ativo or GameManager.instance.evento_madrugada_dia2_ativo or GameManager.instance.jogo_encerrado):
 		return
 	if menu_medicamentos == null:
 		_criar_menu_medicamentos()
+	if menu_medicamentos != null and menu_medicamentos.visible:
+		return
 	if menu_medicamentos != null:
 		_ocultar_pensamento_imediato()
 		menu_medicamentos.filtro_delusio = _filtro_delusio
@@ -466,13 +637,20 @@ func _atualizar_dica_debug() -> void:
 	var em_pesadelo := GameManager.instance != null and GameManager.instance.em_pesadelo
 	var sandbox := GameManager.instance != null and GameManager.instance.has_method("esta_em_sandbox_debug") and GameManager.instance.esta_em_sandbox_debug()
 	var painel_visivel := _painel_debug != null and _painel_debug.visible
-	_label_dica_debug.visible = _atalhos_debug_ativos() and sandbox and not em_pesadelo and not painel_visivel
-	if not _label_dica_debug.visible:
+	var visivel_agora := _atalhos_debug_ativos() and sandbox and not em_pesadelo and not painel_visivel
+	var vis_int := 1 if visivel_agora else 0
+	if vis_int != _ultimo_visivel_dica_debug:
+		_ultimo_visivel_dica_debug = vis_int
+		_label_dica_debug.visible = visivel_agora
+	if not visivel_agora:
 		return
 	var estado_voo := "ON" if (player != null and player.debug_voo_ativo) else "OFF"
 	if player != null and player.debug_voo_ativo and player.debug_noclip_ativo:
 		estado_voo = "NOCLIP"
-	_label_dica_debug.text = "DEBUG  •  [F1] Menu  |  [V] Voar: %s  |  [T] Horário  |  [N] Dia/Noite  |  [P] Pílulas  |  [F6-F9] Eventos" % estado_voo
+	var novo_txt := "DEBUG  •  [F1] Menu  |  [V] Voar: %s  |  [T] Horário  |  [N] Dia/Noite  |  [P] Pílulas  |  [F6-F9] Eventos" % estado_voo
+	if novo_txt != _ultimo_texto_dica_debug:
+		_ultimo_texto_dica_debug = novo_txt
+		_label_dica_debug.text = novo_txt
 
 
 func _on_tempo_dia_atualizado(_restante: float, _total: float, _horario: int) -> void:
@@ -492,19 +670,33 @@ func _atualizar_label_timer_dia() -> void:
 		return
 	var gerente := GameManager.instance
 	if gerente == null:
-		_label_timer_dia.text = "DIA 1 • 06:00"
+		if _ultimo_texto_timer_dia != "DIA 1 • 06:00":
+			_ultimo_texto_timer_dia = "DIA 1 • 06:00"
+			_label_timer_dia.text = _ultimo_texto_timer_dia
 		return
 	var hora_txt: String = gerente.obter_hora_formatada() if gerente.has_method("obter_hora_formatada") else "06:00"
+	var texto_alvo := ""
+	var cor_alvo := TemaSurvivalHorror.COR_TEXTO_ATIVO
+	var horario_tag := 0
 	match gerente.horario_atual:
 		0:
-			_label_timer_dia.text = "DIA %d  •  %s" % [gerente.dia_atual, hora_txt]
-			_label_timer_dia.add_theme_color_override("font_color", TemaSurvivalHorror.COR_TEXTO_ATIVO)
+			texto_alvo = "DIA %d  •  %s" % [gerente.dia_atual, hora_txt]
+			cor_alvo = TemaSurvivalHorror.COR_TEXTO_ATIVO
+			horario_tag = 0
 		1:
-			_label_timer_dia.text = "TARDE  •  %s" % hora_txt
-			_label_timer_dia.add_theme_color_override("font_color", TemaSurvivalHorror.COR_STATUS_AMBAR)
+			texto_alvo = "TARDE  •  %s" % hora_txt
+			cor_alvo = TemaSurvivalHorror.COR_STATUS_AMBAR
+			horario_tag = 1
 		_:
-			_label_timer_dia.text = "DIA %d  •  %s" % [gerente.dia_atual, hora_txt]
-			_label_timer_dia.add_theme_color_override("font_color", TemaSurvivalHorror.COR_DESTAQUE_VERMELHO)
+			texto_alvo = "DIA %d  •  %s" % [gerente.dia_atual, hora_txt]
+			cor_alvo = TemaSurvivalHorror.COR_DESTAQUE_VERMELHO
+			horario_tag = 2
+	if texto_alvo != _ultimo_texto_timer_dia:
+		_ultimo_texto_timer_dia = texto_alvo
+		_label_timer_dia.text = texto_alvo
+	if horario_tag != _ultimo_horario_timer_dia:
+		_ultimo_horario_timer_dia = horario_tag
+		_label_timer_dia.add_theme_color_override("font_color", cor_alvo)
 
 
 func _atualizar_indicador_lanterna() -> void:
@@ -512,24 +704,38 @@ func _atualizar_indicador_lanterna() -> void:
 		return
 	var partes: Array[String] = []
 	var acesa := player.esta_com_lanterna_acesa()
+	var key_lanterna := obter_etiqueta_acao(&"flashlight")
+	var key_interact := obter_etiqueta_acao(&"interact")
 	if player.lanterna_desbloqueada:
-		partes.append("[F] Lanterna: Acesa" if acesa else "[F] Lanterna: Apagada")
+		partes.append("%s Lanterna: Acesa" % key_lanterna if acesa else "%s Lanterna: Apagada" % key_lanterna)
 	if player.has_method("esta_olhando_janela") and player.esta_olhando_janela():
-		partes.append("[E] Sair da Janela")
+		partes.append("%s Sair da Janela" % key_interact)
 	elif player.esta_escondido():
-		partes.append("[E] Sair do Esconderijo")
+		partes.append("%s Sair do Esconderijo" % key_interact)
 	if GameManager.instance != null and GameManager.instance.has_method("possui_protecao_captura_ativa") and GameManager.instance.possui_protecao_captura_ativa():
 		partes.append("Pílula: 2ª Chance")
 	if partes.is_empty():
-		_label_estado_lanterna.text = ""
-		_label_estado_lanterna.visible = false
+		if _ultimo_texto_indicador_lanterna != "":
+			_ultimo_texto_indicador_lanterna = ""
+			_label_estado_lanterna.text = ""
+		if _ultimo_visivel_indicador_lanterna != 0:
+			_ultimo_visivel_indicador_lanterna = 0
+			_label_estado_lanterna.visible = false
 		return
-	_label_estado_lanterna.visible = true
-	_label_estado_lanterna.text = "   |   ".join(partes)
-	_label_estado_lanterna.add_theme_color_override(
-		"font_color",
-		TemaSurvivalHorror.COR_STATUS_AMBAR if acesa else TemaSurvivalHorror.COR_TEXTO_APAGADO
-	)
+	if _ultimo_visivel_indicador_lanterna != 1:
+		_ultimo_visivel_indicador_lanterna = 1
+		_label_estado_lanterna.visible = true
+	var novo_texto := "   |   ".join(partes)
+	if novo_texto != _ultimo_texto_indicador_lanterna:
+		_ultimo_texto_indicador_lanterna = novo_texto
+		_label_estado_lanterna.text = novo_texto
+	var estado_acesa := 1 if acesa else 0
+	if estado_acesa != _ultimo_acesa_indicador_lanterna:
+		_ultimo_acesa_indicador_lanterna = estado_acesa
+		_label_estado_lanterna.add_theme_color_override(
+			"font_color",
+			TemaSurvivalHorror.COR_STATUS_AMBAR if acesa else TemaSurvivalHorror.COR_TEXTO_APAGADO
+		)
 
 
 func obter_label_timer_dia() -> Label:
@@ -612,8 +818,9 @@ func _criar_label_pensamento() -> void:
 	_label_pensamento.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_label_pensamento.offset_left = 120.0
 	_label_pensamento.offset_right = -120.0
-	_label_pensamento.offset_top = -145.0
-	_label_pensamento.offset_bottom = -95.0
+	_label_pensamento.offset_top = -316.0
+	_label_pensamento.offset_bottom = -252.0
+	_label_pensamento.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label_pensamento.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label_pensamento.add_theme_font_size_override("font_size", 18)
 	_label_pensamento.add_theme_color_override("font_color", Color(0.84, 0.85, 0.88, 1.0))
@@ -667,6 +874,10 @@ func _ao_radio_legenda_iniciada() -> void:
 			_fila_pensamentos.push_front({"texto": texto_interrompido, "duracao": 3.0})
 
 
+static func calcular_tempo_exibicao_texto(texto: String) -> float:
+	return clampf(1.8 + (float(texto.length()) * 0.048), 2.8, 6.5)
+
+
 func _ao_radio_legenda_encerrada() -> void:
 	_processar_fila_pensamentos()
 
@@ -679,16 +890,20 @@ func _tentar_exibir_pensamento_pendente() -> void:
 		return
 	var p := _pensamento_pendente_modal
 	_pensamento_pendente_modal = {}
-	call_deferred("mostrar_pensamento", str(p.get("texto", "")), float(p.get("duracao", 3.0)))
+	call_deferred("mostrar_pensamento", str(p.get("texto", "")), float(p.get("duracao", -1.0)), bool(p.get("imediato", false)))
 
 
-func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
+func mostrar_pensamento(texto: String, duracao: float = -1.0, imediato: bool = false) -> void:
 	if texto.is_empty():
 		return
 	if GameManager.instance != null and GameManager.instance.em_pesadelo:
 		return
+	var eh_imediato := imediato or (GameManager.instance != null and bool(GameManager.instance.get("_proximo_pensamento_imediato")))
+	var tempo_dinamico := calcular_tempo_exibicao_texto(texto)
+	var duracao_efetiva := tempo_dinamico if duracao <= 0.0 else maxf(duracao, tempo_dinamico)
+
 	if _tem_modal_cursor_visivel():
-		_pensamento_pendente_modal = {"texto": texto, "duracao": duracao}
+		_pensamento_pendente_modal = {"texto": texto, "duracao": duracao_efetiva, "imediato": eh_imediato}
 		_ocultar_pensamento_imediato()
 		return
 	_criar_label_pensamento()
@@ -703,17 +918,41 @@ func mostrar_pensamento(texto: String, duracao: float = 3.0) -> void:
 		_label_pensamento.modulate.a = 1.0
 		return
 
-	if exibindo_mensagem and texto == _texto_pensamento_atual:
+	if exibindo_mensagem and texto == _texto_pensamento_atual and not eh_imediato:
 		return
-	if not _fila_pensamentos.is_empty() and str(_fila_pensamentos[-1].get("texto", "")) == texto:
+	if not eh_imediato and not _fila_pensamentos.is_empty() and str(_fila_pensamentos[-1].get("texto", "")) == texto:
+		return
+
+	# Pensamentos de feedback imediato substituem o pensamento atual com fade rápido (0.12s);
+	# pensamentos narrativos sequenciais aguardam na fila sem sobreposição.
+	if eh_imediato and exibindo_mensagem and not _radio_legenda_ativa():
+		_substituir_pensamento_suave(texto, duracao_efetiva)
 		return
 
 	if exibindo_mensagem or _radio_legenda_ativa():
 		if _fila_pensamentos.size() < 6:
-			_fila_pensamentos.append({"texto": texto, "duracao": duracao})
+			_fila_pensamentos.append({"texto": texto, "duracao": duracao_efetiva})
 		return
 
-	_exibir_pensamento_agora(texto, duracao)
+	_exibir_pensamento_agora(texto, duracao_efetiva)
+
+
+func _substituir_pensamento_suave(texto: String, duracao: float) -> void:
+	if _timer_pensamento != null and not _timer_pensamento.is_stopped():
+		_timer_pensamento.stop()
+	if _tween_pensamento != null and _tween_pensamento.is_valid():
+		_tween_pensamento.kill()
+		_tween_pensamento = null
+	if _label_pensamento == null or not _label_pensamento.visible:
+		_exibir_pensamento_agora(texto, duracao)
+		return
+	_texto_pensamento_atual = texto
+	exibindo_mensagem = true
+	_tween_pensamento = create_tween()
+	_tween_pensamento.tween_property(_label_pensamento, "modulate:a", 0.0, 0.12)
+	_tween_pensamento.tween_callback(func() -> void:
+		_exibir_pensamento_agora(texto, duracao)
+	)
 
 
 func _exibir_pensamento_agora(texto: String, duracao: float) -> void:
@@ -824,16 +1063,24 @@ func _atualizar_prompt_interacao() -> void:
 		return
 
 	var prompt := _alvo_focado_atual.prompt_interacao
+	var key_interact := obter_etiqueta_acao(&"interact")
+	var novo_prompt_txt := ""
 	if _alvo_focado_atual.exigir_sequencia_direcional:
-		_label_prompt_interacao.text = "[E] %s (%d setas • %.1fs)" % [
+		novo_prompt_txt = "%s %s (%d setas • %.1fs)" % [
+			key_interact,
 			prompt,
 			_alvo_focado_atual.tamanho_sequencia,
 			_alvo_focado_atual.tempo_limite_sequencia
 		]
 	else:
-		_label_prompt_interacao.text = "[E] %s" % prompt
+		novo_prompt_txt = "%s %s" % [key_interact, prompt]
 
-	_label_prompt_interacao.visible = true
+	if novo_prompt_txt != _ultimo_texto_prompt:
+		_ultimo_texto_prompt = novo_prompt_txt
+		_label_prompt_interacao.text = novo_prompt_txt
+
+	if not _label_prompt_interacao.visible:
+		_label_prompt_interacao.visible = true
 
 
 func _ao_sequencia_iniciada(sequencia: Array[int], tempo_limite: float, titulo: String) -> void:
@@ -1319,14 +1566,16 @@ func _ocultar_hotbar() -> void:
 
 
 func _on_tarefas_atualizadas(_concluidas: int, _totais: int, mensagem: String) -> void:
-	if label_tarefas:
+	if label_tarefas and mensagem != _ultimo_texto_tarefas:
+		_ultimo_texto_tarefas = mensagem
 		label_tarefas.text = mensagem
 	if _painel_lista_tarefas != null and _painel_lista_tarefas.esta_aberta():
 		_painel_lista_tarefas.atualizar_lista()
 
 
 func _on_status_temporario(mensagem: String) -> void:
-	if label_tarefas:
+	if label_tarefas and mensagem != _ultimo_texto_tarefas:
+		_ultimo_texto_tarefas = mensagem
 		label_tarefas.text = mensagem
 	_token_status_temp += 1
 	var token_atual := _token_status_temp
@@ -1395,16 +1644,7 @@ func _on_dia_iniciado(_dia: int) -> void:
 	_atualizar_label_timer_dia()
 	_atualizar_indicador_lanterna()
 	_atualizar_dica_debug()
-	if (
-		DisplayServer.get_name() != "headless"
-		and GameManager.instance != null
-		and not GameManager.instance.em_pesadelo
-		and not GameManager.instance.evento_madrugada_ativo
-		and GameManager.instance.horario_atual == 0
-		and not (GameManager.instance.has_method("esta_em_sandbox_debug") and GameManager.instance.esta_em_sandbox_debug())
-	):
-		_aguardando_banner_noite = false
-		abrir_menu_medicamentos()
+	_iniciar_fluxo_abertura_manha()
 
 
 func _atalhos_debug_ativos() -> bool:
@@ -1423,18 +1663,35 @@ func _eventos_debug_narrativos_ativos() -> bool:
 	return GameManager.modo_jogo_selecionado == GameManager.MODO_DEBUG
 
 
+func _input(event: InputEvent) -> void:
+	if GameManager.instance == null:
+		var tipo := GameManager.detectar_dispositivo_evento(event)
+		if tipo != -1:
+			var novo_ctrl := (tipo == 1)
+			if usando_controle != novo_ctrl:
+				GameManager.usando_controle_global = novo_ctrl
+				_ao_dispositivo_entrada_alterado(novo_ctrl)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if GameManager.instance != null and (GameManager.instance.jogo_encerrado or GameManager.instance.em_pesadelo):
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_X or (InputMap.has_action("caderno_tarefas") and event.is_action_pressed("caderno_tarefas")):
-			if not caderno_habilitado:
-				return
-			if (menu_medicamentos and menu_medicamentos.is_visible_in_tree()) or (painel_leitura and painel_leitura.is_visible_in_tree()) or (_painel_sequencia and _painel_sequencia.is_visible_in_tree()):
-				return
-			alternar_lista_tarefas()
-			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F1 and _atalhos_debug_ativos():
+	if event is InputEventKey and event.echo:
+		return
+	var apertou_caderno: bool = (
+		(event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_X)
+		or (InputMap.has_action("caderno_tarefas") and event.is_action_pressed("caderno_tarefas"))
+	)
+	if apertou_caderno:
+		if not caderno_habilitado:
+			return
+		if (menu_medicamentos and menu_medicamentos.is_visible_in_tree()) or (painel_leitura and painel_leitura.is_visible_in_tree()) or (_painel_sequencia and _painel_sequencia.is_visible_in_tree()):
+			return
+		alternar_lista_tarefas()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_F1 and _atalhos_debug_ativos():
 			alternar_painel_debug()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_V and _atalhos_debug_ativos():
@@ -1637,3 +1894,39 @@ func disparar_flash_estatica_madrugada(duracao: float = 0.28) -> void:
 	tw.tween_callback(func() -> void:
 		if _flash_estatica_madrugada != null:
 			_flash_estatica_madrugada.visible = false)
+
+
+func limpar_efeitos_para_fim_demo() -> void:
+	_aguardando_banner_noite = false
+	_token_status_temp += 1
+	definir_alerta_urgente_madrugada("", false)
+	definir_vinheta_esconderijo_madrugada(false)
+	if _tween_vinheta_madrugada != null and _tween_vinheta_madrugada.is_valid():
+		_tween_vinheta_madrugada.kill()
+		_tween_vinheta_madrugada = null
+	if _overlay_esconderijo_madrugada != null:
+		_overlay_esconderijo_madrugada.visible = false
+	if _flash_estatica_madrugada != null:
+		_flash_estatica_madrugada.visible = false
+	if _corte_preto_jumpscare != null:
+		_corte_preto_jumpscare.visible = false
+	if _tween_banner_noite != null and _tween_banner_noite.is_valid():
+		_tween_banner_noite.kill()
+		_tween_banner_noite = null
+	if _label_banner_noite != null:
+		_label_banner_noite.visible = false
+	if _label_prompt_interacao != null:
+		_label_prompt_interacao.visible = false
+	if _legenda_radio != null:
+		_legenda_radio.visible = false
+	if _label_dica_intro != null:
+		_label_dica_intro.visible = false
+	if _painel_sequencia != null:
+		_painel_sequencia.visible = false
+	if _filtro_delusio != null:
+		_filtro_delusio.visible = false
+		_filtro_delusio.set_process(false)
+	if reticula != null:
+		reticula.visible = false
+	_ocultar_interface_fazenda_em_pesadelo()
+	limpar_fila_pensamentos()

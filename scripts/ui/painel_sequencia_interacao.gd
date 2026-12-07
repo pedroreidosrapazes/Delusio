@@ -569,6 +569,14 @@ func mostrar_sequencia(sequencia: Array[int], tempo_limite: float, titulo: Strin
 		_painel_container.position.x = 0.0
 	_aplicar_estilo_borda(false)
 
+	if _label_dica != null:
+		var usar_ctrl := GameManager.usando_controle_global or (GameManager.instance != null and GameManager.instance.usando_controle)
+		_label_dica.text = (
+			"D-Pad / Analógico Esq  •  [B]: Cancelar"
+			if usar_ctrl else
+			"WASD / Setas  •  Botão Direito / Backspace: Cancelar"
+		)
+
 	visible = true
 
 

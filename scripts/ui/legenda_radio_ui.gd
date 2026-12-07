@@ -46,7 +46,10 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _radio_conectado == null or not is_instance_valid(_radio_conectado):
 		_tentar_conectar_radio()
-	atualizar_posicionamento_hotbar()
+	if _painel_legenda != null and _painel_legenda.visible:
+		atualizar_posicionamento_hotbar()
+	elif _radio_conectado != null and is_instance_valid(_radio_conectado):
+		set_process(false)
 
 
 func atualizar_posicionamento_hotbar() -> void:
@@ -137,6 +140,8 @@ func _tentar_conectar_radio() -> void:
 	_radio_conectado = candidato
 
 	_radio_conectado.transmissao_iniciada.connect(_ao_iniciar_transmissao)
+	if _radio_conectado.has_signal("frase_pausada"):
+		_radio_conectado.frase_pausada.connect(_ao_pausar_frase_radio)
 	_radio_conectado.legenda_atualizada.connect(_ao_atualizar_legenda)
 	_radio_conectado.proximidade_alterada.connect(_ao_alterar_proximidade)
 	_radio_conectado.transmissao_finalizada.connect(_ao_finalizar_transmissao)
@@ -163,6 +168,8 @@ func _desconectar_radio_atual() -> void:
 		return
 	if _radio_conectado.transmissao_iniciada.is_connected(_ao_iniciar_transmissao):
 		_radio_conectado.transmissao_iniciada.disconnect(_ao_iniciar_transmissao)
+	if _radio_conectado.has_signal("frase_pausada") and _radio_conectado.frase_pausada.is_connected(_ao_pausar_frase_radio):
+		_radio_conectado.frase_pausada.disconnect(_ao_pausar_frase_radio)
 	if _radio_conectado.legenda_atualizada.is_connected(_ao_atualizar_legenda):
 		_radio_conectado.legenda_atualizada.disconnect(_ao_atualizar_legenda)
 	if _radio_conectado.proximidade_alterada.is_connected(_ao_alterar_proximidade):
@@ -232,6 +239,9 @@ func exibir_legenda_temporaria_global(texto: String, duracao_s: float = 3.5) -> 
 func _ao_atualizar_legenda(texto_completo: String, caracteres_visiveis: int) -> void:
 	if _texto_legenda == null:
 		return
+	if _tween_fade and _tween_fade.is_valid():
+		_tween_fade.kill()
+		_tween_fade = null
 
 	atualizar_posicionamento_hotbar()
 	_ajustar_largura_caixa(texto_completo)
@@ -244,6 +254,16 @@ func _ao_atualizar_legenda(texto_completo: String, caracteres_visiveis: int) -> 
 	if _transmissao_ativa and _alpha_estado < 1.0:
 		_alpha_estado = 1.0
 		_atualizar_opacidade_final()
+
+
+func _ao_pausar_frase_radio() -> void:
+	if not _transmissao_ativa:
+		return
+	if _tween_fade and _tween_fade.is_valid():
+		_tween_fade.kill()
+		_tween_fade = null
+	_tween_fade = create_tween()
+	_tween_fade.tween_method(_definir_alpha_estado, _alpha_estado, 0.0, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 func _ao_alterar_proximidade(fator_visibilidade: float) -> void:
@@ -308,6 +328,7 @@ func _atualizar_opacidade_final() -> void:
 	_painel_legenda.modulate.a = opacidade
 	var visivel_agora := opacidade > 0.01
 	_painel_legenda.visible = visivel_agora
+	set_process(visivel_agora or _radio_conectado == null or not is_instance_valid(_radio_conectado))
 	if visivel_agora != _estava_visivel_antes:
 		_estava_visivel_antes = visivel_agora
 		if visivel_agora:

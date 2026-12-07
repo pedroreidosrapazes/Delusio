@@ -69,11 +69,56 @@ const IDS_SFX: Array[StringName] = [
 	&"game_over_impacto"
 ]
 
+const SFX_CRITICOS: Array[StringName] = [
+	&"passo_terra",
+	&"passo_madeira",
+	&"lanterna_ligar",
+	&"lanterna_desligar",
+	&"lanterna_bloqueada",
+	&"hotbar_troca",
+	&"porta_abrir",
+	&"porta_fechar",
+	&"armario_entrar",
+	&"armario_sair",
+	&"batimento_cardiaco",
+	&"fusivel_queda",
+	&"fusivel_religar",
+	&"tarefa_armadilha",
+	&"tarefa_janela",
+	&"radio_estatica",
+	&"radio_clique",
+	&"lareira_acender",
+	&"lareira_fogo_loop",
+	&"rondante_passo",
+	&"rondante_vocalizacao",
+	&"rondante_garras",
+	&"evento_porta_janela",
+	&"evento_madeira_celeiro",
+	&"evento_galhos_atras",
+	&"monstro_grito_distorcido",
+	&"monstro_batida_porta",
+	&"monstro_respiracao_gutural",
+	&"ui_hover",
+	&"ui_click",
+	&"game_over_impacto"
+]
+
 static var _cache: Dictionary = {}
+static var _todos_precarregados: bool = false
 
 
 static func limpar_cache() -> void:
 	_cache.clear()
+	_todos_precarregados = false
+
+
+static func precarregar_sfx(ids: Array[StringName] = SFX_CRITICOS) -> void:
+	if _todos_precarregados and ids == SFX_CRITICOS:
+		return
+	for id: StringName in ids:
+		obter_sfx(id)
+	if ids == SFX_CRITICOS or ids.size() >= IDS_SFX.size():
+		_todos_precarregados = true
 
 
 static func resolver_bus(bus: StringName) -> StringName:

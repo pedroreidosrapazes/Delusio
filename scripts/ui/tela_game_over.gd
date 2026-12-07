@@ -121,6 +121,9 @@ func _construir_interface() -> void:
 	_botao_menu.pressed.connect(_on_menu_principal_pressed)
 	botoes.add_child(_botao_menu)
 
+	_botao_tentar.focus_neighbor_bottom = _botao_menu.get_path()
+	_botao_menu.focus_neighbor_top = _botao_tentar.get_path()
+
 
 func abrir(resumo: Dictionary) -> void:
 	var causa: String = str(resumo.get("causa", "Criatura Noturna"))

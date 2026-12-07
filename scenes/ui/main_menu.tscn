@@ -176,28 +176,28 @@ layout_mode = 2
 size_flags_horizontal = 0
 theme_override_constants/separation = 8
 
-[node name="BotaoModoEndless" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
-custom_minimum_size = Vector2(360, 44)
-layout_mode = 2
-focus_neighbor_top = NodePath("../BotaoSair")
-focus_neighbor_bottom = NodePath("../BotaoModoHistoria")
-theme_override_font_sizes/font_size = 20
-text = "DEBUG MODE"
-alignment = 0
-
 [node name="BotaoModoHistoria" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
 custom_minimum_size = Vector2(360, 44)
 layout_mode = 2
-focus_neighbor_top = NodePath("../BotaoModoEndless")
-focus_neighbor_bottom = NodePath("../BotaoConfiguracoes")
+focus_neighbor_top = NodePath("../BotaoSair")
+focus_neighbor_bottom = NodePath("../BotaoModoEndless")
 theme_override_font_sizes/font_size = 20
 text = "MODO HISTÓRIA"
+alignment = 0
+
+[node name="BotaoModoEndless" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
+custom_minimum_size = Vector2(360, 44)
+layout_mode = 2
+focus_neighbor_top = NodePath("../BotaoModoHistoria")
+focus_neighbor_bottom = NodePath("../BotaoConfiguracoes")
+theme_override_font_sizes/font_size = 20
+text = "DEBUG MODE"
 alignment = 0
 
 [node name="BotaoConfiguracoes" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
 custom_minimum_size = Vector2(360, 44)
 layout_mode = 2
-focus_neighbor_top = NodePath("../BotaoModoHistoria")
+focus_neighbor_top = NodePath("../BotaoModoEndless")
 focus_neighbor_bottom = NodePath("../BotaoSair")
 theme_override_font_sizes/font_size = 20
 text = "CONFIGURAÇÕES"
@@ -207,7 +207,7 @@ alignment = 0
 custom_minimum_size = Vector2(360, 44)
 layout_mode = 2
 focus_neighbor_top = NodePath("../BotaoConfiguracoes")
-focus_neighbor_bottom = NodePath("../BotaoModoEndless")
+focus_neighbor_bottom = NodePath("../BotaoModoHistoria")
 theme_override_font_sizes/font_size = 20
 text = "SAIR"
 alignment = 0
@@ -217,7 +217,7 @@ custom_minimum_size = Vector2(360, 40)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.61, 0.58, 0.92)
 theme_override_font_sizes/font_size = 13
-text = "Debug Mode: ande livremente pelo mapa, mude o horário e interaja com as mecânicas."
+text = "Modo História: viva a narrativa completa na fazenda, dia após dia, sem atalhos."
 autowrap_mode = 2
 
 [node name="LabelRecordeEndless" type="Label" parent="MenuPrincipal/ColunaEsquerda"]

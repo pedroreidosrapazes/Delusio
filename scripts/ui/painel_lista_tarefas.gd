@@ -23,6 +23,12 @@ var _lista_container: VBoxContainer
 var _label_rodape: Label
 var _tween_visibilidade: Tween
 var _aberta: bool = false
+var _ultimo_titulo: String = ""
+var _ultimo_periodo: String = ""
+var _ultimo_horario_cor: int = -1
+var _ultimo_rodape: String = ""
+var _ultima_cor_rodape_tag: int = -1
+var _ultima_assinatura_itens: String = "__init__"
 
 
 func _ready() -> void:
@@ -266,65 +272,106 @@ func atualizar_lista() -> void:
 	if _lista_container == null:
 		return
 
-	for filho in _lista_container.get_children():
-		_lista_container.remove_child(filho)
-		filho.queue_free()
-
 	var gerente := GameManager.instance
 	var dia: int = gerente.dia_atual if gerente != null else 1
 	var concluidas: int = gerente.tarefas_concluidas if gerente != null else 0
 	var totais: int = gerente.tarefas_totais if gerente != null else 0
 	var horario: int = gerente.horario_atual if gerente != null else 0
 
-	_label_titulo.text = "TAREFAS DO DIA %d" % dia
+	var novo_titulo := "TAREFAS DO DIA %d" % dia
+	if novo_titulo != _ultimo_titulo:
+		_ultimo_titulo = novo_titulo
+		_label_titulo.text = novo_titulo
+
 	var hora_txt: String = gerente.obter_hora_formatada() if (gerente != null and gerente.has_method("obter_hora_formatada")) else "06:00"
+	var novo_periodo := ""
+	var cor_periodo := TemaSurvivalHorror.COR_PAPEL_ERVA
+	var tag_horario := 0
 	match horario:
 		0:
-			_label_periodo.text = "[ %s • DIURNO ]" % hora_txt
-			_label_periodo.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_ERVA)
+			novo_periodo = "[ %s • DIURNO ]" % hora_txt
+			cor_periodo = TemaSurvivalHorror.COR_PAPEL_ERVA
+			tag_horario = 0
 		1:
-			_label_periodo.text = "[ %s • VESPERTINO ]" % hora_txt
-			_label_periodo.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_AMBAR)
+			novo_periodo = "[ %s • VESPERTINO ]" % hora_txt
+			cor_periodo = TemaSurvivalHorror.COR_PAPEL_AMBAR
+			tag_horario = 1
 		2:
-			_label_periodo.text = "[ %s • NOTURNO ]" % hora_txt
-			_label_periodo.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_VERMELHO)
+			novo_periodo = "[ %s • NOTURNO ]" % hora_txt
+			cor_periodo = TemaSurvivalHorror.COR_PAPEL_VERMELHO
+			tag_horario = 2
+	if novo_periodo != _ultimo_periodo:
+		_ultimo_periodo = novo_periodo
+		_label_periodo.text = novo_periodo
+	if tag_horario != _ultimo_horario_cor:
+		_ultimo_horario_cor = tag_horario
+		_label_periodo.add_theme_color_override("font_color", cor_periodo)
 
 	var itens := _coletar_tarefas_do_dia()
-	if itens.is_empty():
-		var vazio := Label.new()
-		vazio.text = "Nenhuma tarefa registrada."
-		vazio.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vazio.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		vazio.add_theme_font_size_override("font_size", 12)
-		vazio.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
-		_lista_container.add_child(vazio)
-	else:
-		for item in itens:
-			_adicionar_linha_tarefa(
-				str(item.get("nome", "")),
-				bool(item.get("concluida", false)),
-				bool(item.get("ativa", false)),
-				bool(item.get("bloqueada", false))
-			)
+	var partes_assinatura: PackedStringArray = PackedStringArray()
+	for item in itens:
+		partes_assinatura.append("%s|%s|%s|%s" % [
+			str(item.get("nome", "")),
+			"1" if bool(item.get("concluida", false)) else "0",
+			"1" if bool(item.get("ativa", false)) else "0",
+			"1" if bool(item.get("bloqueada", false)) else "0"
+		])
+	var assinatura_atual := "__vazio__" if itens.is_empty() else "\n".join(partes_assinatura)
+	if assinatura_atual != _ultima_assinatura_itens:
+		_ultima_assinatura_itens = assinatura_atual
+		for filho in _lista_container.get_children():
+			_lista_container.remove_child(filho)
+			filho.queue_free()
 
+		if itens.is_empty():
+			var vazio := Label.new()
+			vazio.text = "Nenhuma tarefa registrada."
+			vazio.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			vazio.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vazio.add_theme_font_size_override("font_size", 12)
+			vazio.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
+			_lista_container.add_child(vazio)
+		else:
+			for item in itens:
+				_adicionar_linha_tarefa(
+					str(item.get("nome", "")),
+					bool(item.get("concluida", false)),
+					bool(item.get("ativa", false)),
+					bool(item.get("bloqueada", false))
+				)
+
+	var novo_rodape := ""
+	var cor_rodape := TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE
+	var tag_cor_rodape := 0
 	if totais > 0 and concluidas >= totais:
 		if gerente != null and gerente.exigir_conclusao_vigilia_para_dormir and gerente.modo_noturno == GameManager.ModoNoturno.VIGILIA_DOMESTICA and not gerente.vigilia_concluida:
-			_label_rodape.text = "» Vigília (%ds): observe a janela ou os fusíveis." % int(ceilf(gerente.tempo_vigilia_restante))
-			_label_rodape.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_AMBAR)
+			novo_rodape = "» Vigília (%ds): observe a janela ou os fusíveis." % int(ceilf(gerente.tempo_vigilia_restante))
+			cor_rodape = TemaSurvivalHorror.COR_PAPEL_AMBAR
+			tag_cor_rodape = 1
 		else:
-			_label_rodape.text = "» Tudo pronto! Volte e durma na cama."
-			_label_rodape.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_ERVA)
+			novo_rodape = "» Tudo pronto! Volte e durma na cama."
+			cor_rodape = TemaSurvivalHorror.COR_PAPEL_ERVA
+			tag_cor_rodape = 2
 	else:
 		var ordem_livre: bool = gerente != null and gerente.has_method("tarefas_em_ordem_livre") and gerente.tarefas_em_ordem_livre()
 		var nome_ativa: String = "" if ordem_livre else (gerente.obter_nome_tarefa_atual() if (gerente != null and gerente.has_method("obter_nome_tarefa_atual")) else "")
 		var restantes: int = maxi(0, totais - concluidas)
+		var tecla_caderno := "[View]" if (GameManager.usando_controle_global or (gerente != null and gerente.usando_controle)) else "[X]"
 		if ordem_livre:
-			_label_rodape.text = "Ordem livre • Pendentes: %d de %d  |  [X] Ocultar" % [restantes, totais]
+			novo_rodape = "Ordem livre • Pendentes: %d de %d  |  %s Ocultar" % [restantes, totais, tecla_caderno]
 		elif not nome_ativa.is_empty():
-			_label_rodape.text = "Atual (%d/%d): %s" % [mini(concluidas + 1, totais), totais, nome_ativa]
+			novo_rodape = "Atual (%d/%d): %s" % [mini(concluidas + 1, totais), totais, nome_ativa]
 		else:
-			_label_rodape.text = "Pendentes: %d de %d  |  [X] Ocultar" % [restantes, totais]
-		_label_rodape.add_theme_color_override("font_color", TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE)
+			novo_rodape = "Pendentes: %d de %d  |  %s Ocultar" % [restantes, totais, tecla_caderno]
+		cor_rodape = TemaSurvivalHorror.COR_PAPEL_TINTA_SUAVE
+		tag_cor_rodape = 0
+
+	if novo_rodape != _ultimo_rodape:
+		_ultimo_rodape = novo_rodape
+		_label_rodape.text = novo_rodape
+	if tag_cor_rodape != _ultima_cor_rodape_tag:
+		_ultima_cor_rodape_tag = tag_cor_rodape
+		_label_rodape.add_theme_color_override("font_color", cor_rodape)
 
 
 func _coletar_tarefas_do_dia() -> Array[Dictionary]:

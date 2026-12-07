@@ -8,6 +8,9 @@ extends Interactable
 @export var id_tarefa: String = "pegar_foice"
 @export var nome_exibicao: String = "Pegar foice no paiol"
 
+const MAT_FOICE_MADEIRA: Material = preload("res://materials/props/mat_foice_madeira.tres")
+const MAT_FOICE_FERRO: Material = preload("res://materials/props/mat_foice_ferro.tres")
+
 var concluida: bool = false
 var _audio_pegar: AudioStreamPlayer3D
 
@@ -34,6 +37,8 @@ func _atualizar_disponibilidade_por_dia(dia: int) -> void:
 	concluida = not ativa_dia_1
 	interacao_ativa = ativa_dia_1
 	visible = ativa_dia_1
+	set_process(ativa_dia_1)
+	set_physics_process(ativa_dia_1)
 	_definir_colisao(ativa_dia_1)
 	var player := _resolver_player(null)
 	if player != null and player.has_method("desequipar_foice"):
@@ -41,8 +46,8 @@ func _atualizar_disponibilidade_por_dia(dia: int) -> void:
 
 
 func _aplicar_materiais_foice() -> void:
-	var mat_madeira := load("res://materials/props/mat_foice_madeira.tres") as Material
-	var mat_ferro := load("res://materials/props/mat_foice_ferro.tres") as Material
+	var mat_madeira := MAT_FOICE_MADEIRA
+	var mat_ferro := MAT_FOICE_FERRO
 	for child in find_children("*", "MeshInstance3D", true, false):
 		var mi := child as MeshInstance3D
 		if mi != null and mi.mesh != null:

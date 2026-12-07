@@ -157,6 +157,16 @@ func _construir_interface() -> void:
 	label_receita.add_theme_color_override("font_color", Color("#9fa6b2"))
 	center_rodape.add_child(label_receita)
 
+	# Vizinhança explícita de foco para navegação fluida com D-Pad / Analógico Xbox
+	if btn_esq != null and btn_dir != null and btn_ambos != null:
+		btn_esq.focus_neighbor_right = btn_dir.get_path()
+		btn_esq.focus_neighbor_bottom = btn_ambos.get_path()
+		btn_dir.focus_neighbor_left = btn_esq.get_path()
+		btn_dir.focus_neighbor_bottom = btn_ambos.get_path()
+		btn_ambos.focus_neighbor_top = btn_esq.get_path()
+		btn_ambos.focus_neighbor_left = btn_esq.get_path()
+		btn_ambos.focus_neighbor_right = btn_dir.get_path()
+
 
 func _criar_coluna_vidro(eh_esquerdo: bool) -> VBoxContainer:
 	var vbox := VBoxContainer.new()
@@ -588,6 +598,8 @@ func abrir(vidros: Dictionary = {}) -> void:
 	if filtro_delusio != null:
 		filtro_delusio.definir_desfoque_fundo(1.0, false)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if btn_esq != null:
+		btn_esq.call_deferred("grab_focus")
 
 
 func fechar() -> void:
@@ -724,7 +736,11 @@ func _process(delta: float) -> void:
 	var vp_rect := get_viewport_rect()
 	var m_pos := get_viewport().get_mouse_position()
 	var cursor_valido := _cursor_na_janela and vp_rect.size.x > 0.0 and vp_rect.size.y > 0.0 and vp_rect.has_point(m_pos)
-	atualizar_inclinacao_por_cursor_tela(m_pos, cursor_valido, delta)
+	var stick_dir := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	if stick_dir.length_squared() > 0.01:
+		atualizar_inclinacao_mouse(stick_dir, delta)
+	else:
+		atualizar_inclinacao_por_cursor_tela(m_pos, cursor_valido, delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:

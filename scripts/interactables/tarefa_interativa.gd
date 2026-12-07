@@ -30,7 +30,39 @@ func interagir(jogador: Node3D = null) -> void:
 
 func _ready() -> void:
 	prompt_interacao = nome_exibicao
-	add_to_group("tarefas")
+	if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
+		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
+	resetar_tarefa()
+
+
+func resetar_tarefa() -> void:
+	var dia: int = GameManager.instance.dia_atual if GameManager.instance != null else 1
+	var ativa_hoje: bool = true
+	if id_tarefa in ["pegar_foice", "rocar_mato", "pegar_machado", "regar_horta", "consertar_cerca", "consertar_caixa_agua", "alimentar_gado", "podar_cerca", "consertar_bomba"]:
+		ativa_hoje = (dia == 1)
+	elif id_tarefa in ["abastecer_comedouro", "construir_janela", "montar_armadilha_urso", "acender_lareira"]:
+		ativa_hoje = (dia == 2)
+	elif id_tarefa == "cortar_lenha":
+		ativa_hoje = (dia <= 2)
+	elif id_tarefa in ["inspecionar_armadilha_dia3", "limpar_ferramentas_poco", "alimentar_animais_dia3", "sintonizar_radio_tarde"]:
+		ativa_hoje = (dia >= 3)
+
+	if ativa_hoje:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+	concluida = not ativa_hoje
+	interacao_ativa = ativa_hoje
+	visible = ativa_hoje
+	for child in find_children("*", "CollisionShape3D", true, false):
+		if child is CollisionShape3D:
+			(child as CollisionShape3D).disabled = not ativa_hoje
+
+
+func _ao_iniciar_novo_dia(_dia: int) -> void:
+	resetar_tarefa()
 
 
 func _executar_interacao(_jogador: Node3D) -> void:

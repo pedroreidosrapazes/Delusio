@@ -137,13 +137,8 @@ func _inicializar_controles(aplicar_janela: bool = false) -> void:
 		slider_sfx.set_value_no_signal(v_sfx)
 		label_sfx.text = "EFEITOS (SFX): %d%%" % int(round(v_sfx))
 
-	var modo_atual: DisplayServer.WindowMode = DisplayServer.window_get_mode()
-	var esta_fullscreen: bool = (
-		modo_atual == DisplayServer.WINDOW_MODE_FULLSCREEN
-		or modo_atual == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
-	)
-	check_tela_cheia.set_pressed_no_signal(esta_fullscreen)
-	TemaSurvivalHorror.atualizar_visual_checkbox(check_tela_cheia)
+	var esta_fullscreen: bool = ConfiguracoesUsuario.esta_tela_cheia_ativa(caminho_config)
+	sincronizar_checkbox_tela_cheia(esta_fullscreen)
 
 	if check_vsync != null:
 		var vsync_atual: DisplayServer.VSyncMode = DisplayServer.window_get_vsync_mode()
@@ -184,8 +179,23 @@ func _salvar_config_atual() -> void:
 	ConfiguracoesUsuario.salvar(_coletar_config_atual(), caminho_config)
 
 
+func sincronizar_checkbox_tela_cheia(ativa: bool) -> void:
+	if check_tela_cheia == null:
+		return
+	check_tela_cheia.set_block_signals(true)
+	check_tela_cheia.button_pressed = ativa
+	check_tela_cheia.set_block_signals(false)
+	TemaSurvivalHorror.atualizar_visual_checkbox(check_tela_cheia)
+
+
 func _input(event: InputEvent) -> void:
 	if GameManager.instance != null and GameManager.instance.jogo_encerrado:
+		return
+	if ConfiguracoesUsuario.evento_eh_atalho_tela_cheia(event):
+		var novo_estado := not ConfiguracoesUsuario.esta_tela_cheia_ativa(caminho_config)
+		ConfiguracoesUsuario.aplicar_modo_tela_cheia(novo_estado, get_tree(), true, caminho_config)
+		sincronizar_checkbox_tela_cheia(novo_estado)
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("ui_cancel") and not event.is_echo():
 		if not visible:
@@ -200,6 +210,9 @@ func _input(event: InputEvent) -> void:
 						painel.fechar()
 						get_viewport().set_input_as_handled()
 						return
+			# Durante o gameplay livre no controle, apenas Start/Menu abre a pausa (botão B cancela ações/minigames).
+			if event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
+				return
 			pausar_jogo()
 		else:
 			if painel_configuracoes.visible:
@@ -305,7 +318,12 @@ func _atualizar_status_fazenda() -> void:
 		)
 
 	if label_controles != null:
-		var texto_base: String = "[WASD] Mover    [Shift] Correr\n[E] Interagir / Esconder\n[F] Lanterna    [Q] Olhar atrás\n[X] Caderno de Tarefas\n[1-6] Hotbar    [Esc] Pausar"
+		var usando_ctrl: bool = GameManager.usando_controle_global or (gerente != null and gerente.usando_controle)
+		var texto_base: String = (
+			"[Analógico Esq] Mover    [LS/LT] Correr\n[A / X] Interagir    [RT] Usar Ferramenta\n[Y] Lanterna    [RS] Olhar atrás\n[View] Caderno    [LB / RB] Hotbar\n[Menu] Pausar"
+			if usando_ctrl else
+			"[WASD] Mover    [Shift] Correr\n[E] Interagir / Esconder\n[F] Lanterna    [Q] Olhar atrás\n[X] Caderno de Tarefas\n[1-6] Hotbar    [Esc] Pausar"
+		)
 		var em_debug: bool = gerente.esta_em_modo_debug() if (gerente != null and gerente.has_method("esta_em_modo_debug")) else true
 		if em_debug:
 			label_controles.text = texto_base + "\n[F1] Painel Debug    [V] Voar\n[N] Dia/Noite    [P] Pílulas"
@@ -394,6 +412,7 @@ func _on_botao_continuar_pressed() -> void:
 
 
 func _on_botao_configuracoes_pressed() -> void:
+	sincronizar_checkbox_tela_cheia(ConfiguracoesUsuario.esta_tela_cheia_ativa(caminho_config))
 	TemaSurvivalHorror.animar_troca_paineis(painel_pausa, painel_configuracoes, botao_voltar_pausa)
 
 
@@ -452,11 +471,8 @@ func _on_slider_sfx_value_changed(value: float) -> void:
 
 
 func _on_check_tela_cheia_toggled(toggled_on: bool) -> void:
-	if DisplayServer.get_name() != "headless":
-		if toggled_on:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
-		else:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	ConfiguracoesUsuario.aplicar_modo_tela_cheia(toggled_on, get_tree(), false, caminho_config)
+	TemaSurvivalHorror.atualizar_visual_checkbox(check_tela_cheia)
 	_salvar_config_atual()
 
 

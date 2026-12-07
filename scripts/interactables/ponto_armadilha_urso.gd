@@ -212,6 +212,8 @@ func _atualizar_estado_por_dia(dia: int) -> void:
 		armadilha_montada = true
 		visible = true
 		interacao_ativa = true
+		set_process(true)
+		set_physics_process(true)
 		_definir_colisao_interacao(true)
 		_definir_armadilha_armada(true, false)
 		_definir_angulo_mandibulas(ANGULO_MANDIBULA_FECHADA_GRAUS)
@@ -228,6 +230,8 @@ func _atualizar_estado_por_dia(dia: int) -> void:
 	var ativo_no_dia := dia == 2
 	visible = ativo_no_dia
 	interacao_ativa = ativo_no_dia
+	set_process(ativo_no_dia)
+	set_physics_process(ativo_no_dia)
 	_definir_colisao_interacao(ativo_no_dia)
 	_definir_armadilha_armada(false, false)
 

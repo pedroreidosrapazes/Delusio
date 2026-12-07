@@ -21,6 +21,8 @@ const CENA_VACA_PADRAO := preload("res://assets/vaca/vaca_dread_fields_animada.g
 var _animation_player: AnimationPlayer = null
 var _encarando_noite: bool = false
 var _estado_anim_atual: StringName = &""
+var _timer_check: float = 0.0
+var _player_cache: Node3D = null
 
 
 func _ready() -> void:
@@ -28,13 +30,34 @@ func _ready() -> void:
 	_garantir_modelo_e_colisao()
 	_configurar_materiais_dread()
 	_configurar_animacoes()
+	if GameManager.instance != null:
+		if not GameManager.instance.horario_alterado.is_connected(_ao_horario_alterado):
+			GameManager.instance.horario_alterado.connect(_ao_horario_alterado)
+		if not GameManager.instance.dia_iniciado.is_connected(_ao_dia_iniciado):
+			GameManager.instance.dia_iniciado.connect(_ao_dia_iniciado)
+	set_process(ativar_encarada_noturna and _esta_de_noite())
 
 
-func _process(_delta: float) -> void:
+func _ao_dia_iniciado(_dia: int) -> void:
+	_ao_horario_alterado(0)
+
+
+func _ao_horario_alterado(estado: int) -> void:
+	set_process(ativar_encarada_noturna and (estado == 2 or _encarando_noite))
+
+
+func _process(delta: float) -> void:
 	if not ativar_encarada_noturna or _animation_player == null:
+		set_process(false)
 		return
+	_timer_check += delta
+	if _timer_check < 0.15:
+		return
+	_timer_check = 0.0
 
-	var jogador := _obter_jogador()
+	if _player_cache == null or not is_instance_valid(_player_cache):
+		_player_cache = _obter_jogador()
+	var jogador := _player_cache
 	if jogador == null:
 		return
 
@@ -45,6 +68,8 @@ func _process(_delta: float) -> void:
 		if de_noite and dist <= distancia_encarar_noite and _animation_player.has_animation(animacao_noite_proxima):
 			_encarando_noite = true
 			_tocar_animacao(animacao_noite_proxima, tempo_transicao)
+		elif not de_noite:
+			set_process(false)
 	else:
 		if (not de_noite) or dist >= distancia_retomar_idle:
 			_encarando_noite = false
@@ -52,6 +77,8 @@ func _process(_delta: float) -> void:
 			if not _animation_player.has_animation(retorno):
 				retorno = animacao_padrao
 			_tocar_animacao(retorno, tempo_transicao)
+			if not de_noite:
+				set_process(false)
 
 
 func _garantir_modelo_e_colisao() -> void:

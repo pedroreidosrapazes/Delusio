@@ -586,6 +586,8 @@ func resetar_tarefa() -> void:
 		if is_in_group("plantacoes_cortaveis"):
 			remove_from_group("plantacoes_cortaveis")
 	concluida = not ativa_dia_1
+	set_process(ativa_dia_1)
+	set_physics_process(ativa_dia_1)
 	tufos_cortados = 0
 	nome_exibicao = NOME_EXIBICAO_PADRAO
 	tufos_para_concluir = obter_meta_corte()

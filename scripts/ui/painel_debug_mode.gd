@@ -23,6 +23,8 @@ var _check_ordem_livre: CheckBox
 var _check_interacao_livre: CheckBox
 var _grid_teleporte: GridContainer
 var _atualizando_ui: bool = false
+var _ultimo_status_txt: String = ""
+var _ultimo_hora_slider_txt: String = ""
 
 
 func _ready() -> void:
@@ -33,6 +35,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	set_process(false)
 	_construir_interface()
 
 
@@ -53,6 +56,7 @@ func abrir() -> void:
 	_reconstruir_teleportes()
 	atualizar_estado()
 	visible = true
+	set_process(true)
 	if DisplayServer.get_name() != "headless":
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	painel_aberto.emit()
@@ -62,6 +66,7 @@ func fechar() -> void:
 	if not visible:
 		return
 	visible = false
+	set_process(false)
 	var tree := get_tree()
 	if tree != null and DisplayServer.get_name() != "headless":
 		var outro_modal_cursor := false
@@ -481,10 +486,13 @@ func atualizar_estado() -> void:
 		var hora_str := gerente.obter_hora_formatada() if gerente.has_method("obter_hora_formatada") else "06:00"
 		var pos_str := "%.1f, %.1f, %.1f" % [player.global_position.x, player.global_position.y, player.global_position.z] if player != null else "0, 0, 0"
 		var vel_str := "%.1fx" % player.debug_multiplicador_velocidade if player != null else "1.0x"
-		_label_status.text = (
+		var novo_status := (
 			"Dia %d  •  %s (%s)  •  Tarefas: %d/%d  •  Vel: %s  •  Pos: (%s)"
 			% [gerente.dia_atual, periodo, hora_str, gerente.tarefas_concluidas, gerente.tarefas_totais, vel_str, pos_str]
 		)
+		if novo_status != _ultimo_status_txt:
+			_ultimo_status_txt = novo_status
+			_label_status.text = novo_status
 		_check_congelar_tempo.set_pressed_no_signal(gerente.debug_tempo_congelado)
 		_check_ordem_livre.set_pressed_no_signal(gerente.debug_ordem_livre_tarefas)
 		_check_interacao_livre.set_pressed_no_signal(gerente.debug_interacao_livre)
@@ -494,7 +502,10 @@ func atualizar_estado() -> void:
 			frac = 1.0
 		var hora_dec := lerpf(6.0, 18.0, frac)
 		_slider_hora.set_value_no_signal(hora_dec)
-		_label_hora_slider.text = "Hora do Dia: %s" % hora_str
+		var novo_hora_txt := "Hora do Dia: %s" % hora_str
+		if novo_hora_txt != _ultimo_hora_slider_txt:
+			_ultimo_hora_slider_txt = novo_hora_txt
+			_label_hora_slider.text = novo_hora_txt
 
 	if player != null:
 		_check_voar.set_pressed_no_signal(player.debug_voo_ativo)

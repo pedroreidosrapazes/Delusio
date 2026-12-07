@@ -20,7 +20,29 @@ func pode_interagir() -> bool:
 
 func _ready() -> void:
 	prompt_interacao = "Alimentar Animais"
-	add_to_group("tarefas")
+	if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
+		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
+	resetar_tarefa()
+
+
+func resetar_tarefa() -> void:
+	var dia: int = GameManager.instance.dia_atual if GameManager.instance != null else 1
+	var ativo_dia_1: bool = (dia == 1)
+	if ativo_dia_1:
+		if not is_in_group("tarefas"):
+			add_to_group("tarefas")
+	else:
+		if is_in_group("tarefas"):
+			remove_from_group("tarefas")
+	ja_usado = not ativo_dia_1
+	interacao_ativa = ativo_dia_1
+	for child in find_children("*", "CollisionShape3D", true, false):
+		if child is CollisionShape3D:
+			(child as CollisionShape3D).disabled = not ativo_dia_1
+
+
+func _ao_iniciar_novo_dia(_dia: int) -> void:
+	resetar_tarefa()
 
 
 func interagir(jogador: Node3D = null) -> void:

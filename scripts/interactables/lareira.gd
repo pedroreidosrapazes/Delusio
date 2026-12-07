@@ -191,6 +191,12 @@ func _aplicar_estado_fogo(esta_acesa: bool) -> void:
 	set_process(esta_acesa)
 
 
+func apagar_imediato() -> void:
+	lareira_acesa = false
+	_brasa_fraca = false
+	_aplicar_estado_fogo(false)
+
+
 func definir_modo_brasa_fraca(ativo: bool) -> void:
 	_brasa_fraca = ativo
 	if not lareira_acesa:

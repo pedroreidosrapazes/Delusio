@@ -49,21 +49,35 @@ func _ready() -> void:
 	_garantir_players()
 	_iniciar_vento_ambiente()
 	call_deferred("_conectar_sistemas")
+	call_deferred("_precarregar_trilhas_criticas")
 	avaliar_estado_musical(true)
 	_atualizar_volume_vento(0.0, true)
 
 
+func _precarregar_trilhas_criticas() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	for caminho in [OST_TARDE, OST_CASA_VIGILIA, OST_NOITE_EXTERNA, OST_CACADA, OST_CURTO_CIRCUITO]:
+		_carregar_stream_loop(caminho)
+
+
 func _exit_tree() -> void:
-	if _tween_crossfade != null and _tween_crossfade.is_valid():
-		_tween_crossfade.kill()
-	if _canal_a != null:
-		_canal_a.stop()
-	if _canal_b != null:
-		_canal_b.stop()
-	if _audio_vento != null:
-		_audio_vento.stop()
+	parar_tudo_imediato()
 	_cache_musicas.clear()
 	BancoAudioDelusio.limpar_cache()
+
+
+func parar_tudo_imediato() -> void:
+	if _tween_crossfade != null and _tween_crossfade.is_valid():
+		_tween_crossfade.kill()
+	_tween_crossfade = null
+	if _canal_a != null and is_instance_valid(_canal_a):
+		_canal_a.stop()
+	if _canal_b != null and is_instance_valid(_canal_b):
+		_canal_b.stop()
+	if _audio_vento != null and is_instance_valid(_audio_vento):
+		_audio_vento.stop()
+	set_process(false)
 
 
 func _garantir_players() -> void:

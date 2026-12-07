@@ -6,6 +6,7 @@ extends Interactable
 
 signal transmissao_iniciada(dia: int)
 signal legenda_atualizada(texto_completo: String, caracteres_visiveis: int)
+signal frase_pausada()
 signal proximidade_alterada(fator_visibilidade: float)
 signal transmissao_finalizada()
 signal radio_desligado()
@@ -15,7 +16,7 @@ signal programacao_musical_encerrada()
 
 const CAMINHO_MUSICA_DIA: String = "res://assets/audio/musicaDia.wav"
 
-enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAUSA_REPETICAO = 3, SINTONIZANDO = 4 }
+enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAUSA_REPETICAO = 3, SINTONIZANDO = 4, LENDO_FRASE = 5 }
 
 @export_category("Configurações do Player de Áudio")
 @export var audio_player: AudioStreamPlayer3D
@@ -27,7 +28,7 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 @export var sons_jornal: Array[AudioStream] = []
 @export_range(0.5, 30.0, 0.1) var duracao_maxima_clipe_voz_s: float = 5.0
 @export_range(0.01, 0.2, 0.005) var velocidade_texto: float = 0.04
-@export_range(0.2, 5.0, 0.1) var pausa_padrao_entre_frases: float = 1.4
+@export_range(0.2, 5.0, 0.1) var pausa_padrao_entre_frases: float = 0.78
 @export_range(0.5, 1.5, 0.01) var pitch_min: float = 0.95
 @export_range(0.5, 1.5, 0.01) var pitch_max: float = 1.08
 
@@ -40,29 +41,29 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 @export var transmissoes_dias: Array[Dictionary] = [
 	{
 		"dia": 1,
-		"pausa_entre_frases": 1.4,
+		"pausa_entre_frases": 0.72,
 		"frases": [
 			"[RÁDIO]: Bom dia, ouvintes da Rádio Vale Verde.",
-			"[RÁDIO]: A previsão para hoje é de céu limpo na nossa região rústica, ideal para o trabalho no campo.",
-			"[RÁDIO]: Lembramos aos produtores locais que a feira de grãos acontece no próximo sábado.",
+			"[RÁDIO]: A previsão para hoje é de céu limpo na região rural, ideal para seguir com a rotina no campo.",
+			"[RÁDIO]: Lembramos aos produtores locais que a feira de grãos segue marcada para o próximo sábado.",
 			"[RÁDIO]: Em outras notícias... As autoridades locais pedem atenção aos moradores do setor norte.",
-			"[RÁDIO]: Uma mulher foi dada como desaparecida após não retornar para casa na noite de terça-feira.",
-			"[RÁDIO]: A polícia acredita que seja um caso isolado, mas recomenda que portas e janelas sejam trancadas ao anoitecer.",
-			"[RÁDIO]: Tenham um bom dia de trabalho e cuide de sua terra."
+			"[RÁDIO]: Uma mulher foi registrada como desaparecida após não retornar para casa na noite de terça-feira.",
+			"[RÁDIO]: O departamento considera um caso isolado, mas recomenda trancar portas e janelas ao anoitecer.",
+			"[RÁDIO]: Tenham um dia produtivo e cuidem de suas propriedades."
 		]
 	},
 	{
 		"dia": 2,
-		"pausa_entre_frases": 1.6,
+		"pausa_entre_frases": 0.78,
 		"frases": [
-			"[RÁDIO]: Atenção moradores da zona rural. As autoridades confirmaram novos relatos de algo rondando as fazendas durante a madrugada.",
-			"[RÁDIO]: Testemunhas descrevem uma figura alta nos limites das propriedades. Ninguém sabe se é um invasor ou algo pior.",
-			"[RÁDIO]: Recomendamos reforçar janelas, preparar defesas no quintal e manter a casa aquecida e trancada após o pôr do sol."
+			"[RÁDIO]: Atenção moradores da zona rural. As autoridades confirmaram novos relatos de algo rondando propriedades isoladas durante a madrugada.",
+			"[RÁDIO]: Testemunhas descrevem uma figura alta nos limites das terras. Ainda não há confirmação se é um invasor ou algo mais.",
+			"[RÁDIO]: Recomendamos reforçar as janelas, preparar defesas no quintal e manter a casa aquecida e trancada após o pôr do sol."
 		]
 	},
 	{
 		"dia": 3,
-		"pausa_entre_frases": 1.7,
+		"pausa_entre_frases": 0.82,
 		"frases": [
 			"[RÁDIO]: ...estática... Rádio Vale Verde em boletim urgente.",
 			"[RÁDIO]: A perícia esteve nos limites do setor norte esta manhã. Não há sinais de nenhum invasor vindo de fora.",
@@ -72,7 +73,7 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 	},
 	{
 		"dia": 4,
-		"pausa_entre_frases": 1.8,
+		"pausa_entre_frases": 0.85,
 		"frases": [
 			"[RÁDIO]: ...gravação automática da Rádio Vale Verde... frequência local.",
 			"[RÁDIO]: Não há mais equipe de plantão no estúdio. As estradas seguem fechadas.",
@@ -104,8 +105,10 @@ var _indice_frase: int = 0
 var _texto_atual: String = ""
 var _caracteres_visiveis: int = 0
 var _tempo_acumulado_char: float = 0.0
+var _tempo_digitando_frase: float = 0.0
+var _tempo_leitura_restante: float = 0.0
 var _tempo_pausa_restante: float = 0.0
-var _pausa_atual: float = 1.4
+var _pausa_atual: float = 0.78
 var _indice_som_atual: int = 0
 var _ultima_proximidade: float = -1.0
 var _volume_base_db: float = 0.0
@@ -173,6 +176,7 @@ func inicializar_radio() -> void:
 	_garantir_audio_player()
 	_garantir_feedback_visual_radio()
 	_garantir_sons_jornal_fallback()
+	BancoAudioDelusio.precarregar_sfx([&"radio_clique", &"radio_estatica"])
 	if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia_radio):
 		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia_radio)
 	var dia_init := GameManager.instance.dia_atual if GameManager.instance != null else 1
@@ -287,8 +291,15 @@ func _ao_audio_player_finalizado() -> void:
 		audio_player.play()
 
 
+const SOM_JORNAL_FALLBACK: AudioStream = preload("res://assets/audio/sfx/audioJornal (2).mp3")
+
+
 func _garantir_sons_jornal_fallback() -> void:
 	if not _obter_sons_validos().is_empty():
+		return
+
+	if SOM_JORNAL_FALLBACK != null:
+		sons_jornal.append(SOM_JORNAL_FALLBACK)
 		return
 
 	var candidatos: Array[String] = [
@@ -484,13 +495,13 @@ func _habilitar_loop_stream(stream: AudioStream) -> void:
 		(stream as AudioStreamOggVorbis).loop = true
 
 
-func parar_radio() -> void:
+func parar_radio(silencioso: bool = false) -> void:
 	var estava_ativo := esta_transmitindo() or _modo_programacao_musical or (audio_player != null and audio_player.playing)
 	_encerrar_musica_programacao_imediato(false)
 	_interromper_transmissao_interna(true)
 	_restaurar_configuracao_audio_padrao()
 	_atualizar_feedback_visual_radio()
-	if estava_ativo:
+	if estava_ativo and not silencioso:
 		if is_inside_tree():
 			BancoAudioDelusio.tocar_3d(self, &"radio_clique", global_position, -4.0, 14.0)
 		print("Rádio desligado.")
@@ -684,7 +695,12 @@ func _process(delta: float) -> void:
 				_iniciar_frase_atual()
 				print("Rádio: Iniciando boletim sincronizado do Dia ", _dia_atual_transmissao)
 		EstadoTransmissao.DIGITANDO:
+			_tempo_digitando_frase += delta
 			_processar_digitacao(delta)
+		EstadoTransmissao.LENDO_FRASE:
+			_tempo_leitura_restante -= delta
+			if _tempo_leitura_restante <= 0.0:
+				_iniciar_pausa_apos_leitura()
 		EstadoTransmissao.PAUSA_ENTRE_FRASES:
 			_tempo_pausa_restante -= delta
 			if _tempo_pausa_restante <= 0.0:
@@ -707,6 +723,8 @@ func _iniciar_frase_atual() -> void:
 	_texto_atual = _fila_frases[_indice_frase]
 	_caracteres_visiveis = mini(1, _texto_atual.length())
 	_tempo_acumulado_char = 0.0
+	_tempo_digitando_frase = 0.0
+	_tempo_leitura_restante = 0.0
 	_em_falha_sinal = false
 	_falha_pendente = _modo_madrugada and _indice_frase < 3 and _texto_atual.length() > 16
 	_pos_char_falha = _texto_atual.length() / 2
@@ -714,6 +732,10 @@ func _iniciar_frase_atual() -> void:
 
 	legenda_atualizada.emit(_texto_atual, _caracteres_visiveis)
 	_tocar_proximo_clipe_vocal()
+
+
+static func calcular_tempo_exibicao_frase(texto: String) -> float:
+	return clampf(1.8 + (float(texto.length()) * 0.048), 2.8, 6.5)
 
 
 func _processar_digitacao(delta: float) -> void:
@@ -750,7 +772,7 @@ func _processar_digitacao(delta: float) -> void:
 		legenda_atualizada.emit(_texto_atual, _caracteres_visiveis)
 
 	var restantes := total_chars - _caracteres_visiveis
-	if restantes > 2:
+	if restantes > 3:
 		if audio_player != null:
 			if not audio_player.playing:
 				_cursor_clipe_longo = 0.0
@@ -763,8 +785,18 @@ func _processar_digitacao(delta: float) -> void:
 
 
 func _entrar_em_pausa_frase() -> void:
+	_parar_voz_suavemente()
+	var tempo_alvo_leitura := calcular_tempo_exibicao_frase(_texto_atual)
+	_tempo_leitura_restante = maxf(0.45, tempo_alvo_leitura - _tempo_digitando_frase)
+	_estado = EstadoTransmissao.LENDO_FRASE
+
+
+func _iniciar_pausa_apos_leitura() -> void:
 	_estado = EstadoTransmissao.PAUSA_ENTRE_FRASES
-	_tempo_pausa_restante = maxf(0.2, _pausa_atual)
+	frase_pausada.emit()
+	# Fade-out da legenda (0.18s) + pausa limpa de 0.65s–0.90s antes da próxima frase
+	var pausa_silencio := clampf(_pausa_atual, 0.65, 0.90)
+	_tempo_pausa_restante = 0.18 + pausa_silencio
 	_parar_voz_suavemente()
 
 

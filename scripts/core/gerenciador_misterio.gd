@@ -68,7 +68,7 @@ const CATALOGO_ANOMALIAS: Array = [
 const ANOMALIA_MADRUGADA: Dictionary = {
 	"id": &"madrugada_pegadas",
 	"titulo": "Pegadas na soleira",
-	"setor": "varanda da casa",
+	"setor": "porta de entrada",
 	"ancora": "porta_entrada",
 	"offset": Vector3(0.0, 0.0, 1.8),
 	"descricao": "Marcas de barro úmido próximas à soleira da porta desaparecem na direção da cerca.",

@@ -40,6 +40,8 @@ const POS_ENTRADA_CASA_INTERNA: Vector3 = Vector3(28.47, 0.62, 9.15)
 const POS_PORTA_EXTERNA_FALLBACK: Vector3 = Vector3(28.47, 1.72, 10.61)
 
 const COR_BRASA_LAREIRA: Color = Color(0.95, 0.20, 0.08, 1.0)
+const CAMINHO_SOM_ARMADILHA_URSO: String = "res://assets/audio/D&D Traps  Bear Trap Sound Effect - RPG Audio Vault.mp3"
+const SOM_ARMADILHA_URSO_PRELOAD: AudioStream = preload("res://assets/audio/D&D Traps  Bear Trap Sound Effect - RPG Audio Vault.mp3")
 
 var etapa_atual: Etapa = Etapa.DORMINDO
 var tempo_na_etapa: float = 0.0
@@ -65,6 +67,7 @@ var _dia3_ja_concluido: bool = false
 
 var _camada_fade: CanvasLayer = null
 var _overlay_preto: ColorRect = null
+var _audio_armadilha_2d: AudioStreamPlayer = null
 
 var _monstro_pivot: Node3D = null
 var _modelo_monstro_pivot: Node3D = null
@@ -92,7 +95,26 @@ var _avisou_correr_casa: bool = false
 
 func _ready() -> void:
 	add_to_group("controlador_madrugada_dia2")
+	_garantir_audio_armadilha_2d()
+	BancoAudioDelusio.precarregar_sfx([
+		&"passo_terra",
+		&"passo_madeira",
+		&"porta_abrir",
+		&"porta_fechar",
+		&"monstro_batida_porta",
+		&"tarefa_janela",
+		&"radio_estatica",
+		&"game_over_impacto",
+		&"batimento_cardiaco",
+		&"lanterna_desligar"
+	])
 	set_process(false)
+
+
+func _exit_tree() -> void:
+	if _audio_armadilha_2d != null and is_instance_valid(_audio_armadilha_2d):
+		_audio_armadilha_2d.stop()
+		_audio_armadilha_2d.stream = null
 
 
 func esta_ativo() -> bool:
@@ -177,8 +199,6 @@ func _transicionar_para_acordou_quarto() -> void:
 	if player != null:
 		if gerente != null and gerente.has_method("_posicionar_player_na_cama"):
 			gerente._posicionar_player_na_cama()
-		else:
-			player.global_position = Vector3(24.29, 0.62, 3.83)
 		player.velocity = Vector3.ZERO
 		player.rotation.y = 0.0
 		if player.has_method("definir_controle_travado"):
@@ -190,6 +210,10 @@ func _transicionar_para_acordou_quarto() -> void:
 				player.alternar_lanterna()
 		if player.camera != null and _fov_original_camera < 0.0:
 			_fov_original_camera = player.camera.fov
+
+	# Estalo metálico da armadilha toca imediatamente via AudioStreamPlayer 2D ao acordar (sem await nem corte de distância)
+	_tocar_armadilha_urso_2d()
+	armadilha_estalou_silenciosa = true
 
 	if _overlay_preto != null and DisplayServer.get_name() != "headless":
 		_matar_tween_fade()
@@ -244,12 +268,7 @@ func _processar_acordou_quarto(_delta: float) -> void:
 	if _monstro_pivot != null and is_instance_valid(_monstro_pivot) and _monstro_pivot.visible:
 		_monstro_pivot.visible = false
 
-	# 0.60s: Estalo metálico pesado da armadilha no quintal (sem grito de monstro)
-	if not armadilha_estalou_silenciosa and tempo_na_etapa >= 0.60:
-		armadilha_estalou_silenciosa = true
-		_tocar_sfx_3d(&"tarefa_armadilha", _obter_posicao_armadilha(), -1.0, 28.0, 0.86)
-
-	# 2.30s, 3.00s, 3.70s: Passos pesados do lado de fora da casa na direção da janela
+	# Passos pesados do lado de fora da casa na direção da janela após o estalo da armadilha
 	if passos_lado_fora_tocados == 0 and tempo_na_etapa >= 2.30:
 		passos_lado_fora_tocados = 1
 		_tocar_sfx_3d(&"passo_terra", POS_PASSO_LADO_FORA_1, -1.5, 22.0, 0.72)
@@ -388,9 +407,9 @@ func _processar_encontro_quintal(delta: float) -> void:
 	if _jogador_esta_no_quintal(player):
 		_saiu_para_fora_da_porta = true
 
-	# 1) Se saiu lá fora e depois recuou correndo de volta para dentro da sala -> INVERSAO_SALA
+	# 1) Se saiu lá fora e depois recuou correndo de volta para dentro da sala -> INVERSAO_SALA (sem teleportar Player)
 	if _saiu_para_fora_da_porta and _ponto_esta_dentro_casa(player.global_position):
-		_iniciar_inversao_sala(false)
+		_iniciar_inversao_sala()
 		return
 
 	# 2) Gerenciar apagão curto (0.2s) da lanterna
@@ -433,7 +452,7 @@ func _processar_encontro_quintal(delta: float) -> void:
 				_cooldown_salto = COOLDOWN_SALTO_DESVIO
 				_executar_salto_monstro(SALTO_APROXIMACAO_QUINTAL)
 
-	# 3) Após 3 aproximações no quintal, urge entrada e aciona INVERSAO_SALA caso não volte a tempo
+	# 3) Após 3 aproximações no quintal, urge entrada; se permanecer fora até o limite, captura no local sem teleportar o Player
 	if flash_steps_executados >= MAX_APROXIMACOES_QUINTAL:
 		_tempo_apos_terceiro_passo += delta
 		if not _avisou_correr_casa:
@@ -442,7 +461,7 @@ func _processar_encontro_quintal(delta: float) -> void:
 				GameManager.instance.exibir_aviso("Entre na casa agora!")
 		var dist_horizontal := _distancia_horizontal(player.global_position, _monstro_pivot.global_position)
 		if dist_horizontal <= 4.0 or _tempo_apos_terceiro_passo >= 2.0:
-			_iniciar_inversao_sala(true)
+			_iniciar_captura_final(true)
 
 
 func avaliar_visao_monstro_quintal() -> Dictionary:
@@ -510,6 +529,7 @@ func _executar_salto_monstro(distancia_passo: float) -> void:
 
 	_monstro_pivot.global_position = nova_pos
 	_monstro_pivot.visible = true
+	_desativar_scripts_e_processos_monstro(_monstro_pivot)
 
 	flash_steps_executados += 1
 	var tilt := -15.5 if (flash_steps_executados % 2 == 1) else 14.5
@@ -533,7 +553,7 @@ func _executar_salto_monstro(distancia_passo: float) -> void:
 			)
 
 
-func _iniciar_inversao_sala(reposicionar_entrada_se_fora: bool) -> void:
+func _iniciar_inversao_sala() -> void:
 	if etapa_atual != Etapa.ENCONTRO_QUINTAL:
 		return
 
@@ -543,10 +563,6 @@ func _iniciar_inversao_sala(reposicionar_entrada_se_fora: bool) -> void:
 
 	var player := _obter_player()
 	if player != null:
-		if reposicionar_entrada_se_fora and not _ponto_esta_dentro_casa(player.global_position):
-			player.global_position = POS_ENTRADA_CASA_INTERNA
-			player.velocity = Vector3.ZERO
-			player.rotation.y = PI
 		if player.has_method("forcar_apagar_lanterna"):
 			player.forcar_apagar_lanterna(true, true)
 		_restaurar_fov_gradual(player, 10.0)
@@ -618,8 +634,8 @@ func _processar_inversao_sala(_delta: float) -> void:
 		_iniciar_captura_final()
 
 
-func _iniciar_captura_final() -> void:
-	if etapa_atual != Etapa.INVERSAO_SALA:
+func _iniciar_captura_final(direto_do_quintal: bool = false) -> void:
+	if etapa_atual != Etapa.INVERSAO_SALA and not (direto_do_quintal and etapa_atual == Etapa.ENCONTRO_QUINTAL):
 		return
 	etapa_atual = Etapa.CAPTURA_FINAL
 	tempo_na_etapa = 0.0
@@ -627,8 +643,15 @@ func _iniciar_captura_final() -> void:
 	_timer_subetapa_captura = 0.0
 
 	var player := _obter_player()
-	if player != null and player.has_method("definir_controle_travado"):
-		player.definir_controle_travado(true)
+	if player != null:
+		if direto_do_quintal and player.has_method("forcar_apagar_lanterna"):
+			player.forcar_apagar_lanterna(true, true)
+		if player.has_method("definir_controle_travado"):
+			player.definir_controle_travado(true)
+
+	var hud := _obter_hud()
+	if hud != null and hud.has_method("definir_alerta_urgente_madrugada"):
+		hud.definir_alerta_urgente_madrugada("", false)
 
 	if GameManager.instance != null:
 		GameManager.instance.atualizar_hud()
@@ -661,8 +684,10 @@ func _disparar_investida_1(player: Node3D) -> void:
 			0.0,
 			player.global_position.z - _monstro_pivot.global_position.z
 		).normalized()
+		var altura_chao := ALTURA_CHAO_CASA if _ponto_esta_dentro_casa(player.global_position) else ALTURA_CHAO_QUINTAL
 		if dir_para_p.length_squared() > 0.01:
-			_monstro_pivot.global_position = Vector3(player.global_position.x, ALTURA_CHAO_CASA, player.global_position.z) - dir_para_p * 1.65
+			_monstro_pivot.global_position = Vector3(player.global_position.x, altura_chao, player.global_position.z) - dir_para_p * 1.65
+		_desativar_scripts_e_processos_monstro(_monstro_pivot)
 		_aplicar_pose_rigida_inclinada(-16.0, 0.15, &"walkcycle")
 		if _animador_monstro != null and _animador_monstro.has_animation(&"walkcycle"):
 			_animador_monstro.speed_scale = 2.2
@@ -684,8 +709,10 @@ func _disparar_investida_2(player: Node3D) -> void:
 			0.0,
 			player.global_position.z - _monstro_pivot.global_position.z
 		).normalized()
+		var altura_chao := ALTURA_CHAO_CASA if _ponto_esta_dentro_casa(player.global_position) else ALTURA_CHAO_QUINTAL
 		if dir_para_p.length_squared() > 0.01:
-			_monstro_pivot.global_position = Vector3(player.global_position.x, ALTURA_CHAO_CASA, player.global_position.z) - dir_para_p * 1.05
+			_monstro_pivot.global_position = Vector3(player.global_position.x, altura_chao, player.global_position.z) - dir_para_p * 1.05
+		_desativar_scripts_e_processos_monstro(_monstro_pivot)
 		_olhar_monstro_para(player.global_position)
 		_monstro_pivot.rotation.z = 0.0
 
@@ -726,10 +753,40 @@ func _iniciar_encerrando() -> void:
 	if hud != null and hud.has_method("definir_alerta_urgente_madrugada"):
 		hud.definir_alerta_urgente_madrugada("", false)
 
+	var gerente := GameManager.instance
+	if gerente != null and gerente.has_method("deve_encerrar_demo_apos_madrugada_dia2") and gerente.deve_encerrar_demo_apos_madrugada_dia2():
+		_dia3_ja_concluido = true
+		set_process(false)
+		gerente.executar_encerramento_demo_madrugada_dia2()
+		return
+
 	_tocar_sfx_2d(&"batimento_cardiaco", -8.0, 0.72)
 
 	if DisplayServer.get_name() == "headless":
 		_concluir_madrugada_uma_vez()
+
+
+func limpar_para_fim_demo() -> void:
+	_encerrando_disparado = true
+	_dia3_ja_concluido = true
+	_transicionando_dormindo = false
+	etapa_atual = Etapa.DORMINDO
+	set_process(false)
+	_apagao_lanterna_ativo = false
+	_saiu_para_fora_da_porta = false
+	_remover_luz_brasa_monstro()
+	_destruir_instancia_monstro()
+	_matar_tween_fade()
+	_definir_opacidade_fade(0.0)
+	if _audio_armadilha_2d != null and is_instance_valid(_audio_armadilha_2d):
+		_audio_armadilha_2d.stop()
+	for filho in get_children():
+		if filho is AudioStreamPlayer and filho != _audio_armadilha_2d:
+			(filho as AudioStreamPlayer).stop()
+		elif filho is AudioStreamPlayer3D:
+			(filho as AudioStreamPlayer3D).stop()
+	_definir_portas_bloqueadas(false)
+	_configurar_lareira_brasa_fraca(false)
 
 
 func _processar_encerrando(delta: float) -> void:
@@ -899,10 +956,47 @@ func _desativar_scripts_e_processos_monstro(raiz: Node) -> void:
 	raiz.set_physics_process(false)
 	raiz.set_process_input(false)
 	raiz.set_process_unhandled_input(false)
+	if raiz is CollisionShape3D:
+		(raiz as CollisionShape3D).disabled = true
+	elif raiz is CollisionPolygon3D:
+		(raiz as CollisionPolygon3D).disabled = true
+	elif raiz is CollisionObject3D:
+		var col_obj := raiz as CollisionObject3D
+		col_obj.collision_layer = 0
+		col_obj.collision_mask = 0
 	for filho in raiz.get_children():
 		if not (filho is AnimationPlayer) and filho.get_script() != null:
 			filho.set_script(null)
 		_desativar_scripts_e_processos_monstro(filho)
+
+
+func _garantir_audio_armadilha_2d() -> void:
+	if _audio_armadilha_2d != null and is_instance_valid(_audio_armadilha_2d):
+		return
+	_audio_armadilha_2d = AudioStreamPlayer.new()
+	_audio_armadilha_2d.name = "AudioArmadilhaUrso2D"
+	_audio_armadilha_2d.volume_db = -1.0
+	_audio_armadilha_2d.bus = BancoAudioDelusio.resolver_bus(&"SFX")
+	var recurso: Resource = SOM_ARMADILHA_URSO_PRELOAD
+	if recurso == null and ResourceLoader.exists(CAMINHO_SOM_ARMADILHA_URSO):
+		recurso = load(CAMINHO_SOM_ARMADILHA_URSO)
+	if recurso is AudioStream:
+		var stream_carregado := recurso as AudioStream
+		if "loop" in stream_carregado and bool(stream_carregado.get("loop")):
+			stream_carregado.set("loop", false)
+		_audio_armadilha_2d.stream = stream_carregado
+	add_child(_audio_armadilha_2d)
+
+
+func _tocar_armadilha_urso_2d() -> void:
+	_garantir_audio_armadilha_2d()
+	if _audio_armadilha_2d == null or not is_inside_tree():
+		return
+	if _audio_armadilha_2d.stream != null and "loop" in _audio_armadilha_2d.stream:
+		_audio_armadilha_2d.stream.set("loop", false)
+	if _audio_armadilha_2d.playing:
+		_audio_armadilha_2d.stop()
+	_audio_armadilha_2d.play()
 
 
 func _destruir_instancia_monstro() -> void:

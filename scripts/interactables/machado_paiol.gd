@@ -18,11 +18,9 @@ func _ready() -> void:
 	add_to_group("machado_paiol")
 
 	if resetar_todo_dia:
-		var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
-		if dia == 1:
-			add_to_group("tarefas")
 		if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
 			GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
+		resetar_tarefa()
 
 
 func interagir(jogador: Node3D = null) -> void:
@@ -72,6 +70,8 @@ func resetar_tarefa() -> void:
 	concluida = not disponivel
 	interacao_ativa = disponivel
 	visible = disponivel
+	set_process(disponivel)
+	set_physics_process(disponivel)
 	_definir_colisao(disponivel)
 	var player := _resolver_player(null)
 	if player != null and player.has_method("desequipar_machado"):

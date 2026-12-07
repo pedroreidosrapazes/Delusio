@@ -52,6 +52,7 @@ func _ready() -> void:
 	_sincronizar_caixa_fusiveis()
 	_criar_luzes_internas()
 	_conectar_progresso_tarefas()
+	set_process(false)
 
 
 func _exit_tree() -> void:
@@ -97,16 +98,19 @@ func atualizar_iluminacao_horario(estado: int) -> void:
 			_energia_base_luzes = 0.25
 
 	if queda_energia_ativa:
+		set_process(false)
 		return
 
 	for luz in _luzes_internas:
 		if luz != null and is_instance_valid(luz):
 			luz.light_energy = _energia_base_luzes
+	set_process(_horario_atual >= 1)
 
 
 func definir_queda_energia(ativa_queda: bool) -> void:
 	queda_energia_ativa = ativa_queda
 	if queda_energia_ativa:
+		set_process(false)
 		for luz in _luzes_internas:
 			if luz != null and is_instance_valid(luz):
 				luz.light_energy = 0.08

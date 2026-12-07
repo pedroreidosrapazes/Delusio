@@ -99,6 +99,50 @@ static func aplicar_sensibilidade_mouse(valor: float, arvore: SceneTree = null) 
 			node.set("sensibilidade_mouse", sens)
 
 
+static func aplicar_modo_tela_cheia(ativar: bool, arvore: SceneTree = null, persistir: bool = false, caminho: String = CAMINHO_PADRAO) -> void:
+	if DisplayServer.get_name() != "headless":
+		var janela: Window = arvore.root if (arvore != null and arvore.root != null) else null
+		if ativar:
+			if janela != null:
+				janela.borderless = false
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+			if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_WINDOWED:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			if janela != null:
+				janela.borderless = false
+			var tela := DisplayServer.window_get_current_screen()
+			var tamanho_tela := DisplayServer.screen_get_size(tela)
+			var tamanho_janela := Vector2i(1280, 720)
+			DisplayServer.window_set_size(tamanho_janela)
+			DisplayServer.window_set_position((tamanho_tela - tamanho_janela) / 2)
+	if persistir:
+		var dados := carregar(caminho)
+		dados["tela_cheia"] = ativar
+		salvar(dados, caminho)
+
+
+static func esta_tela_cheia_ativa(caminho: String = CAMINHO_PADRAO) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return bool(carregar(caminho).get("tela_cheia", false))
+	var modo := DisplayServer.window_get_mode()
+	return modo == DisplayServer.WINDOW_MODE_FULLSCREEN or modo == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+
+static func evento_eh_atalho_tela_cheia(event: InputEvent) -> bool:
+	if not (event is InputEventKey):
+		return false
+	var ev := event as InputEventKey
+	if not ev.pressed or ev.echo:
+		return false
+	if ev.keycode == KEY_F11:
+		return true
+	if ev.alt_pressed and (ev.keycode == KEY_ENTER or ev.keycode == KEY_KP_ENTER):
+		return true
+	return false
+
+
 static func aplicar_todas(
 	dados: Dictionary,
 	arvore: SceneTree = null,
@@ -114,9 +158,7 @@ static func aplicar_todas(
 
 	if aplicar_janela and DisplayServer.get_name() != "headless":
 		var tela_cheia: bool = bool(dados.get("tela_cheia", false))
-		DisplayServer.window_set_mode(
-			DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN if tela_cheia else DisplayServer.WINDOW_MODE_WINDOWED
-		)
+		aplicar_modo_tela_cheia(tela_cheia, arvore, false)
 		var vsync: bool = bool(dados.get("vsync", true))
 		DisplayServer.window_set_vsync_mode(
 			DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED
