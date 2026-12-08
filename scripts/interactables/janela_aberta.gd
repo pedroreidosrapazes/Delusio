@@ -55,8 +55,26 @@ func interagir(jogador: Node3D = null) -> void:
 	var tabuas := _obter_tabuas_paiol()
 	var com_tabuas := (GameManager.instance != null and GameManager.instance.jogador_com_tabuas) or (tabuas != null and bool(tabuas.get("jogador_com_tabuas")))
 	if not com_tabuas:
-		_exibir_pensamento("Esse buraco na parede deixa a casa exposta... Preciso pegar tábuas no paiol para fechar isso.", 3.8)
+		_exibir_pensamento("Esse vão aberto deixa a casa vulnerável... Preciso pegar tábuas no paiol.", 3.8)
 		return
+
+	var player := _resolver_player(jogador)
+	if _iniciar_timing_micro_interacao(
+		player,
+		func() -> void: _concluir_pregar_janela(player),
+		"Pregar tábuas na janela"
+	):
+		return
+
+	_concluir_pregar_janela(player)
+
+
+func _concluir_pregar_janela(player: Player) -> void:
+	var ja_fechada := janela_fechada or (GameManager.instance != null and GameManager.instance.janela_fechada)
+	if ja_fechada or not pode_interagir():
+		return
+
+	var tabuas := _obter_tabuas_paiol()
 
 	# Etapa 2: Pregar as tábuas e vedar o buraco da janela
 	janela_fechada = true
@@ -70,14 +88,13 @@ func interagir(jogador: Node3D = null) -> void:
 		tabuas.set("jogador_com_tabuas", false)
 		tabuas.set("concluida", true)
 
-	var player := _resolver_player(jogador)
 	if player != null and player.has_method("definir_tabuas_visual"):
 		player.definir_tabuas_visual(false)
 
 	_definir_tabuas_instaladas(true)
 	_tocar_som_martelar()
 
-	_exibir_pensamento("As lascas de madeira estão caídas do lado de dentro... como se algo tivesse forçado a saída.", 4.5)
+	_exibir_pensamento("Pronto, a janela está fechada. Menos um lugar aberto para a noite.", 4.5)
 	if GameManager.instance != null:
 		GameManager.instance.concluir_tarefa(id_tarefa)
 	interagiu.emit(player)

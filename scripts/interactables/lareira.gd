@@ -74,6 +74,19 @@ func pode_interagir() -> bool:
 	return super.pode_interagir() and not lareira_acesa
 
 
+func usa_interacao_segurar() -> bool:
+	if not pode_interagir():
+		return false
+	var gerente := GameManager.instance
+	if gerente == null:
+		return false
+	if gerente.dia_atual >= 2 and not gerente.precisa_aquecer and not gerente.verificar_permissao_tarefa(id_tarefa, false):
+		return false
+	var tem_lenha := gerente.jogador_com_lenha
+	var livre_debug := gerente.has_method("esta_interacao_livre_debug") and gerente.esta_interacao_livre_debug()
+	return tem_lenha or livre_debug
+
+
 func interagir(jogador: Node3D = null) -> void:
 	if not pode_interagir():
 		return
@@ -89,7 +102,33 @@ func interagir(jogador: Node3D = null) -> void:
 			gerente.status_temporario.emit("Preciso pegar lenha antes de acender o fogo.")
 		return
 
+	if _iniciar_segurar_micro_interacao(
+		jogador,
+		2.0,
+		func() -> void:
+			_resetar_brasa_pre_acendimento()
+			concluir_interacao_direta(jogador),
+		"Acendendo lareira",
+		func(p: float) -> void: _atualizar_brasa_pre_acendimento(p),
+		func() -> void: _resetar_brasa_pre_acendimento()
+	):
+		return
+
 	super.interagir(jogador)
+
+
+func _atualizar_brasa_pre_acendimento(progresso: float) -> void:
+	if lareira_acesa or _luz_fogo == null or not is_instance_valid(_luz_fogo):
+		return
+	_luz_fogo.visible = progresso > 0.04
+	_luz_fogo.light_energy = clampf(progresso * 0.55, 0.0, 0.55)
+
+
+func _resetar_brasa_pre_acendimento() -> void:
+	if lareira_acesa or _luz_fogo == null or not is_instance_valid(_luz_fogo):
+		return
+	_luz_fogo.visible = false
+	_luz_fogo.light_energy = 0.0
 
 
 func _executar_interacao(_jogador: Node3D) -> void:

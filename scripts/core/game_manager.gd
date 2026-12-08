@@ -533,6 +533,8 @@ func concluir_boletim_matinal_dia2(iniciar_musica: bool = false) -> void:
 	if radio != null and ("bloquear_desligamento_manual" in radio):
 		radio.bloquear_desligamento_manual = false
 	for porta in _coletar_portas_casa():
+		if "interacao_ativa" in porta:
+			porta.interacao_ativa = true
 		if "bloqueada" in porta:
 			porta.bloqueada = false
 	ativar_sequencia_tarefas_dia()
@@ -541,7 +543,7 @@ func concluir_boletim_matinal_dia2(iniciar_musica: bool = false) -> void:
 			radio.iniciar_musica_programacao()
 	if DisplayServer.get_name() != "headless":
 		if dia_atual == 2:
-			mostrar_pensamento("O que ronda essas fazendas não vai me pegar desprevenido. Preciso cuidar dos animais, fechar a janela, armar a armadilha e garantir lenha.", 5.0)
+			mostrar_pensamento("O que ronda essas estradas não vai me pegar desprevenido. Preciso cuidar dos animais, fechar a janela, proteger a propriedade e garantir lenha.", 5.0)
 		elif dia_atual == 3:
 			mostrar_pensamento("Botas de trabalho rural... saindo e voltando para a mesma propriedade? Não... não pode ser. Preciso checar o terreno.", 4.8)
 
@@ -563,13 +565,19 @@ func _processar_desbloqueio_lanterna_horario(estado: int) -> void:
 			jogador.definir_lanterna_desbloqueada(false)
 		return
 
-	if estado < 1 or jogo_encerrado or em_pesadelo or _lanterna_liberada_neste_ciclo:
+	if estado < 1 or jogo_encerrado or em_pesadelo:
+		return
+
+	if _lanterna_liberada_neste_ciclo:
+		if jogador != null and ("lanterna_desbloqueada" in jogador) and not bool(jogador.lanterna_desbloqueada):
+			if jogador.has_method("definir_lanterna_desbloqueada"):
+				jogador.definir_lanterna_desbloqueada(true, not evento_madrugada_ativo)
 		return
 
 	_lanterna_liberada_neste_ciclo = true
 	if jogador != null and jogador.has_method("definir_lanterna_desbloqueada"):
 		jogador.definir_lanterna_desbloqueada(true, not evento_madrugada_ativo)
-	if not evento_madrugada_ativo:
+	if not evento_madrugada_ativo and not evento_madrugada_dia2_ativo:
 		lanterna_liberada_ao_escurecer.emit()
 		mostrar_pensamento("Está escurecendo, devo usar a lanterna.", 4.0)
 
@@ -585,6 +593,33 @@ func mostrar_pensamento(texto: String, duracao: float = -1.0, imediato: bool = f
 	_proximo_pensamento_imediato = imediato
 	pensamento_exibido.emit(texto, duracao)
 	_proximo_pensamento_imediato = false
+
+
+func preparar_isolamento_madrugada_dia2() -> void:
+	evento_madrugada_ativo = false
+	evento_madrugada_dia2_ativo = true
+	_desativar_ameacas_e_eventos_noite()
+	_desativar_gatilhos_madrugada()
+	_fala_madrugada_acordou_disparada = false
+	_fala_madrugada_porta_aberta_disparada = false
+	_fala_madrugada_sem_arrombamento_disparada = false
+	_fala_madrugada_vento_disparada = false
+	_pensamento_inicial_pendente = ""
+	_ultimo_pensamento_texto = ""
+	_ultimo_pensamento_ms = -10000
+	if radio != null and is_instance_valid(radio) and radio.has_method("parar_radio"):
+		radio.parar_radio(true)
+	if get_tree() != null:
+		var hud: Node = get_tree().get_first_node_in_group("hud_principal")
+		if hud == null:
+			hud = get_tree().get_first_node_in_group("hud")
+		if hud == null and get_tree().current_scene != null:
+			hud = get_tree().current_scene.get_node_or_null("Hud")
+		if hud != null:
+			if hud.has_method("limpar_pensamentos_madrugada"):
+				hud.limpar_pensamentos_madrugada()
+			elif hud.has_method("limpar_fila_pensamentos"):
+				hud.limpar_fila_pensamentos()
 
 
 func _pode_persistir_save_endless() -> bool:
@@ -1829,12 +1864,23 @@ func _coletar_portas_casa() -> Array[Node]:
 func _resetar_portas_fechadas() -> void:
 	var bloquear_intro := deve_bloquear_portas_intro()
 	for porta in _coletar_portas_casa():
+		if "interacao_ativa" in porta:
+			porta.interacao_ativa = true
 		if "bloqueada" in porta:
-			porta.bloqueada = bloquear_intro
+			porta.bloqueada = bloquear_intro and not _eh_porta_interna(porta)
 		if porta.has_method("definir_aberta_instantaneo"):
 			porta.definir_aberta_instantaneo(false)
 		elif "esta_aberta" in porta:
 			porta.esta_aberta = false
+
+
+func _eh_porta_interna(porta: Node) -> bool:
+	if porta == null:
+		return false
+	if porta.has_method("eh_porta_interna"):
+		return bool(porta.eh_porta_interna())
+	var ctx := _contexto_nome_porta(porta)
+	return ("quarto" in ctx) or ("banheiro" in ctx) or ("001" in ctx)
 
 
 func _obter_porta_principal() -> Node3D:

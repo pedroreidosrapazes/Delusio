@@ -56,9 +56,9 @@ enum EstadoTransmissao { INATIVO = 0, DIGITANDO = 1, PAUSA_ENTRE_FRASES = 2, PAU
 		"dia": 2,
 		"pausa_entre_frases": 0.78,
 		"frases": [
-			"[RÁDIO]: Atenção moradores da zona rural. As autoridades confirmaram novos relatos de algo rondando propriedades isoladas durante a madrugada.",
-			"[RÁDIO]: Testemunhas descrevem uma figura alta nos limites das terras. Ainda não há confirmação se é um invasor ou algo mais.",
-			"[RÁDIO]: Recomendamos reforçar as janelas, preparar defesas no quintal e manter a casa aquecida e trancada após o pôr do sol."
+			"[RÁDIO]: Atenção moradores da zona rural. As autoridades confirmaram relatos de perigo rondando as estradas rurais durante a madrugada.",
+			"[RÁDIO]: Testemunhas descrevem uma figura alta nos limites das propriedades isoladas. Não se sabe se é um invasor ou algo mais.",
+			"[RÁDIO]: Recomendamos evitar as estradas à noite, reforçar e proteger a propriedade antes de anoitecer e manter a casa trancada."
 		]
 	},
 	{

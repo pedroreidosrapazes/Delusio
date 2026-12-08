@@ -271,11 +271,18 @@ func _sincronizar_portas() -> void:
 		var anim_player_porta := _criar_animation_player_porta(no_porta, config)
 
 		# Configura as propriedades de animação
+		corpo_colisao.collision_layer |= 1
+		for filho_col in corpo_colisao.find_children("*", "CollisionShape3D", true, false):
+			if filho_col is CollisionShape3D:
+				(filho_col as CollisionShape3D).disabled = false
+		corpo_colisao.set("interacao_ativa", true)
 		corpo_colisao.set("animation_player", anim_player_porta)
 		corpo_colisao.set("animacao_abrir", config["abrir"])
 		corpo_colisao.set("animacao_fechar", config["fechar"])
 		if corpo_colisao.has_method("inicializar_porta"):
 			corpo_colisao.inicializar_porta()
+		if corpo_colisao.has_method("eh_porta_interna") and corpo_colisao.eh_porta_interna():
+			corpo_colisao.set("bloqueada", false)
 		if corpo_colisao.has_method("definir_aberta_instantaneo"):
 			corpo_colisao.definir_aberta_instantaneo(false)
 
@@ -352,17 +359,109 @@ func _resolver_nome_animacao(player_anim: AnimationPlayer, nome_procurado: Strin
 	return ""
 
 
+func _limpar_radio_antigo_tv(no_tv: Node3D) -> void:
+	if no_tv == null:
+		return
+	var candidatos: Array[Node] = [no_tv]
+	for desc in no_tv.find_children("*", "", true, false):
+		candidatos.append(desc)
+	for alvo in candidatos:
+		if alvo == null or not is_instance_valid(alvo):
+			continue
+		if alvo.has_method("parar_radio"):
+			alvo.call("parar_radio", true)
+		if alvo.is_in_group("radio"):
+			alvo.remove_from_group("radio")
+		if alvo.is_in_group("tarefas"):
+			alvo.remove_from_group("tarefas")
+		if GameManager.instance != null:
+			if GameManager.instance.radio == alvo:
+				GameManager.instance.radio = null
+			if alvo.has_signal("transmissao_iniciada") and alvo.transmissao_iniciada.is_connected(GameManager.instance._ao_ouvir_radio):
+				alvo.transmissao_iniciada.disconnect(GameManager.instance._ao_ouvir_radio)
+			if alvo.has_signal("transmissao_finalizada") and alvo.transmissao_finalizada.is_connected(GameManager.instance._ao_radio_transmissao_finalizada):
+				alvo.transmissao_finalizada.disconnect(GameManager.instance._ao_radio_transmissao_finalizada)
+			if alvo.has_signal("radio_desligado") and alvo.radio_desligado.is_connected(GameManager.instance._ao_radio_desligado):
+				alvo.radio_desligado.disconnect(GameManager.instance._ao_radio_desligado)
+		if alvo is AudioStreamPlayer3D:
+			(alvo as AudioStreamPlayer3D).stop()
+			alvo.queue_free()
+		elif alvo.name in ["AudioPlayer", "LuzIndicadoraRadio", "ParticulasOndasRadio"]:
+			alvo.queue_free()
+		elif alvo is StaticBody3D and alvo.get_script() != null:
+			alvo.set_script(null)
+			alvo.set_process(false)
+
+
+func _encontrar_no_radio_mesa() -> Node3D:
+	# No Casa _final-col.glb, o modelo 3D da TV herdou o nome "radio" enquanto o Rádio retrô
+	# em cima da mesa de jantar é "Cube_017" (material/textura de Rádio Retrô).
+	var radio_mesa := find_child("Cube_017", true, false) as Node3D
+	if radio_mesa != null:
+		return radio_mesa
+	for filho in find_children("*", "MeshInstance3D", true, false):
+		var mi := filho as MeshInstance3D
+		if mi == null or mi.mesh == null or mi.name == "radio":
+			continue
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.get_active_material(s)
+			if mat != null and ("rádio" in mat.resource_name.to_lower() or "radio" in mat.resource_name.to_lower()):
+				return mi
+	return find_child("radio", true, false) as Node3D
+
+
+func _garantir_corpo_radio_mesa(no_radio: Node3D) -> StaticBody3D:
+	if no_radio == null:
+		return null
+	for filho in no_radio.get_children():
+		if filho is StaticBody3D:
+			return filho as StaticBody3D
+
+	var corpo := StaticBody3D.new()
+	corpo.name = "StaticBody3D"
+	corpo.collision_layer = 1
+	corpo.collision_mask = 0
+
+	var centro_local := Vector3.ZERO
+	var tam_mundo := Vector3(0.32, 0.30, 0.22)
+	var escala_abs := Vector3(
+		maxf(0.001, absf(no_radio.scale.x)),
+		maxf(0.001, absf(no_radio.scale.y)),
+		maxf(0.001, absf(no_radio.scale.z))
+	)
+	if no_radio is MeshInstance3D and (no_radio as MeshInstance3D).mesh != null:
+		var aabb: AABB = (no_radio as MeshInstance3D).mesh.get_aabb()
+		centro_local = aabb.get_center()
+		tam_mundo = Vector3(
+			maxf(0.28, aabb.size.x * escala_abs.x * 1.15),
+			maxf(0.28, aabb.size.y * escala_abs.y * 1.15),
+			maxf(0.22, aabb.size.z * escala_abs.z * 1.25)
+		)
+
+	# Centraliza no rádio da mesa e normaliza a escala local para 1m = 1.0 no áudio/feedback
+	corpo.position = centro_local
+	corpo.scale = Vector3(1.0 / escala_abs.x, 1.0 / escala_abs.y, 1.0 / escala_abs.z)
+	no_radio.add_child(corpo)
+
+	var col_shape := CollisionShape3D.new()
+	col_shape.name = "CollisionShape3D"
+	var box := BoxShape3D.new()
+	box.size = tam_mundo
+	col_shape.shape = box
+	corpo.add_child(col_shape)
+	return corpo
+
+
 func _sincronizar_radio() -> void:
-	var no_radio: Node3D = find_child("radio", true, false) as Node3D
+	var no_tv := find_child("radio", true, false) as Node3D
+	var no_radio := _encontrar_no_radio_mesa()
+	if no_tv != null and no_tv != no_radio:
+		_limpar_radio_antigo_tv(no_tv)
+
 	if no_radio == null:
 		return
 
-	var corpo_radio: StaticBody3D = null
-	for filho in no_radio.get_children():
-		if filho is StaticBody3D:
-			corpo_radio = filho
-			break
-
+	var corpo_radio := _garantir_corpo_radio_mesa(no_radio)
 	if corpo_radio == null:
 		return
 
@@ -398,12 +497,17 @@ func _sincronizar_radio() -> void:
 	if stream_noticia != null:
 		corpo_radio.set("audios_dias", [stream_noticia])
 
-	# Vincula ao GameManager caso esteja vazio; o boletim matinal inicia após a escolha das pílulas
+	# Vincula o rádio da mesa diretamente ao GameManager (substituindo qualquer referência legada da TV)
 	if GameManager.instance != null:
-		if GameManager.instance.radio == null:
-			GameManager.instance.radio = corpo_radio
+		GameManager.instance.radio = corpo_radio
+		if GameManager.instance.has_method("_conectar_sinais_radio"):
+			GameManager.instance._conectar_sinais_radio()
+		if GameManager.instance.intro_dia1 != null and GameManager.instance.intro_dia1.has_method("_conectar_sinal_radio"):
+			GameManager.instance.intro_dia1._conectar_sinal_radio()
+		if GameManager.instance.has_method("_atualizar_raio_localizador"):
+			GameManager.instance._atualizar_raio_localizador()
 		var deve_aguardar_pilulas := DisplayServer.get_name() != "headless" and get_tree() != null and get_tree().get_first_node_in_group("modal_cursor_ui") != null
-		if not deve_aguardar_pilulas and DisplayServer.get_name() != "headless" and GameManager.instance.horario_atual == 0 and not GameManager.instance.evento_madrugada_ativo and not GameManager.instance.em_pesadelo and corpo_radio.has_method("esta_transmitindo"):
+		if not deve_aguardar_pilulas and DisplayServer.get_name() != "headless" and GameManager.instance.horario_atual == 0 and not GameManager.instance.evento_madrugada_ativo and not GameManager.instance.evento_madrugada_dia2_ativo and not GameManager.instance.em_pesadelo and corpo_radio.has_method("esta_transmitindo"):
 			if not corpo_radio.esta_transmitindo():
 				corpo_radio.call_deferred("tocar_noticia", GameManager.instance.dia_atual)
 

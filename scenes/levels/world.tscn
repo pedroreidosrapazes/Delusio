@@ -157,13 +157,12 @@ size = Vector3(2.4, 2.0, 1.8)
 [node name="World" type="Node3D" unique_id=1853283299]
 editable_instances = PackedStringArray("Cenario_ideia (1)")
 
-[node name="GameManager" type="Node" parent="." unique_id=901289966 node_paths=PackedStringArray("label_tarefas", "camera_player", "environment_noite", "radio", "raio_localizador")]
+[node name="GameManager" type="Node" parent="." unique_id=901289966 node_paths=PackedStringArray("label_tarefas", "camera_player", "environment_noite", "raio_localizador")]
 script = ExtResource("1_gbfbk")
 tarefas_totais = 7
 label_tarefas = NodePath("../Hud/LabelTarefas")
 camera_player = NodePath("../CharacterBody3D/Camera3D")
 environment_noite = NodePath("../WorldEnvironment")
-radio = NodePath("../Casa _final-col/radio/StaticBody3D")
 raio_localizador = NodePath("../RaioLocalizador")
 
 [node name="ControladorMadrugadaDia2" type="Node" parent="." unique_id=1984726710 node_paths=PackedStringArray("zona_sala_madrugada", "zona_esconderijo_madrugada")]

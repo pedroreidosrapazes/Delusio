@@ -313,6 +313,12 @@ static func _especificacao_sfx(id: StringName) -> Dictionary:
 			return {"dur": 0.65, "f0": 261.6, "f1": 392.0, "harm": 1.5, "tom": 0.92, "ruido": 0.08, "lp": 0.38, "atk": 0.03, "dec": 3.8, "pulso2": 0.22, "f2": 523.25, "ganho": 0.36}
 		&"game_over_impacto":
 			return {"dur": 0.85, "f0": 110.0, "f1": 36.0, "harm": 1.414, "tom": 0.72, "ruido": 0.28, "lp": 0.18, "mod_freq": 8.0, "atk": 0.005, "dec": 3.0, "ganho": 0.50}
+		&"timing_acerto":
+			return {"dur": 0.16, "f0": 420.0, "f1": 140.0, "harm": 1.8, "tom": 0.62, "ruido": 0.38, "lp": 0.65, "atk": 0.002, "dec": 24.0, "ganho": 0.42}
+		&"timing_erro":
+			return {"dur": 0.18, "f0": 180.0, "f1": 95.0, "harm": 1.32, "tom": 0.38, "ruido": 0.62, "lp": 0.28, "atk": 0.004, "dec": 16.0, "ganho": 0.32}
+		&"segurar_pulso":
+			return {"dur": 0.06, "f0": 310.0, "f1": 240.0, "tom": 0.45, "ruido": 0.55, "lp": 0.42, "atk": 0.003, "dec": 42.0, "ganho": 0.20}
 		_:
 			return {"dur": 0.16, "f0": 320.0, "f1": 240.0, "tom": 0.75, "ruido": 0.25, "lp": 0.40, "atk": 0.005, "dec": 16.0, "ganho": 0.30}
 

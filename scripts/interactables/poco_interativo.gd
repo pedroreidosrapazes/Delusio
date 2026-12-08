@@ -8,6 +8,9 @@ extends Interactable
 
 var _audio_agua: AudioStreamPlayer3D = null
 var _tween_poco: Tween = null
+var _manivela_base_capturada: bool = false
+var _rot_manivela_base: float = 0.0
+var _y_balde_poco_base: float = 0.0
 
 
 func _ready() -> void:
@@ -18,6 +21,19 @@ func _ready() -> void:
 	if GameManager.instance != null and not GameManager.instance.dia_iniciado.is_connected(_ao_iniciar_novo_dia):
 		GameManager.instance.dia_iniciado.connect(_ao_iniciar_novo_dia)
 	resetar_tarefa()
+
+
+func usa_interacao_segurar() -> bool:
+	if not pode_interagir():
+		return false
+	var dia := GameManager.instance.dia_atual if GameManager.instance != null else 1
+	if dia == 3:
+		var gerente := GameManager.instance
+		return gerente != null and not gerente.ferramentas_lavadas and gerente.jogador_com_ferramentas_sujas
+	if dia != 1:
+		return false
+	var plantacao := _obter_plantacao_regar()
+	return _obter_regador_testado(plantacao) and _obter_jogador_com_balde(plantacao) and not _obter_balde_com_agua(plantacao)
 
 
 func interagir(jogador: Node3D = null) -> void:
@@ -33,15 +49,19 @@ func interagir(jogador: Node3D = null) -> void:
 		if gerente == null or not gerente.jogador_com_ferramentas_sujas:
 			_exibir_pensamento("O poço velho... Preciso pegar as ferramentas sujas no paiol primeiro.", 3.5)
 			return
-		gerente.ferramentas_lavadas = true
-		gerente.jogador_com_ferramentas_sujas = false
-		_animar_poco()
-		_tocar_som_agua()
-		var pai_fx := get_parent() if get_parent() != null else self
-		FabricaParticulasDelusio.disparar_burst_tarefa(pai_fx, &"agua", global_position + Vector3(0.0, 0.9, 0.0))
-		_exibir_pensamento("A água ficou toda turva... Preciso tirar isso da minha vista.", 4.2)
-		gerente.concluir_tarefa("limpar_ferramentas_poco")
-		interagiu.emit(_resolver_player(jogador))
+
+		var player3 := _resolver_player(jogador)
+		if _iniciar_segurar_micro_interacao(
+			player3,
+			1.8,
+			func() -> void: _concluir_lavar_ferramentas_dia3(player3),
+			"Lavando ferramentas",
+			func(p: float) -> void: _atualizar_animacao_poco_progresso(p),
+			func() -> void: _resetar_animacao_poco_parcial()
+		):
+			return
+
+		_concluir_lavar_ferramentas_dia3(player3)
 		return
 
 	if dia != 1:
@@ -66,6 +86,38 @@ func interagir(jogador: Node3D = null) -> void:
 		_exibir_pensamento("O balde já está cheio. Preciso voltar e regar as plantas.", 3.0)
 		return
 
+	var player := _resolver_player(jogador)
+	if _iniciar_segurar_micro_interacao(
+		player,
+		1.9,
+		func() -> void: _concluir_encher_balde_dia1(player, plantacao),
+		"Enchendo balde",
+		func(p: float) -> void: _atualizar_animacao_poco_progresso(p),
+		func() -> void: _resetar_animacao_poco_parcial()
+	):
+		return
+
+	_concluir_encher_balde_dia1(player, plantacao)
+
+
+func _concluir_lavar_ferramentas_dia3(player: Player) -> void:
+	var gerente := GameManager.instance
+	if gerente == null or gerente.ferramentas_lavadas or not gerente.jogador_com_ferramentas_sujas:
+		return
+	gerente.ferramentas_lavadas = true
+	gerente.jogador_com_ferramentas_sujas = false
+	_animar_poco()
+	_tocar_som_agua()
+	var pai_fx := get_parent() if get_parent() != null else self
+	FabricaParticulasDelusio.disparar_burst_tarefa(pai_fx, &"agua", global_position + Vector3(0.0, 0.9, 0.0))
+	_exibir_pensamento("A água ficou toda turva... Preciso tirar isso da minha vista.", 4.2)
+	gerente.concluir_tarefa("limpar_ferramentas_poco")
+	interagiu.emit(player)
+
+
+func _concluir_encher_balde_dia1(player: Player, plantacao: PlantacaoRegar) -> void:
+	if _obter_balde_com_agua(plantacao):
+		return
 	# Etapa 3: Enche o balde com água
 	if GameManager.instance != null:
 		GameManager.instance.balde_com_agua = true
@@ -74,7 +126,6 @@ func interagir(jogador: Node3D = null) -> void:
 		plantacao.nome_exibicao = "Volte e regue as plantas."
 		plantacao.prompt_interacao = "Regar Plantas (Balde Cheio)"
 
-	var player := _resolver_player(jogador)
 	if player != null and player.has_method("atualizar_agua_balde_visual"):
 		player.atualizar_agua_balde_visual(true)
 
@@ -83,6 +134,33 @@ func interagir(jogador: Node3D = null) -> void:
 	_exibir_pensamento("O balde está cheio. Agora posso regar as plantas.", 3.8)
 	_atualizar_raio_e_hud(plantacao)
 	interagiu.emit(player)
+
+
+func _atualizar_animacao_poco_progresso(progresso: float) -> void:
+	if not is_inside_tree():
+		return
+	var raiz := get_parent() if get_parent() != null else self
+	var manivela := raiz.find_child("Poco_Sarilho_Manivela", true, false) as Node3D
+	var balde_poco := raiz.find_child("Poco_Balde_Corda", true, false) as Node3D
+	if not _manivela_base_capturada:
+		_manivela_base_capturada = true
+		if manivela != null:
+			_rot_manivela_base = manivela.rotation.x
+		if balde_poco != null:
+			_y_balde_poco_base = balde_poco.position.y
+	if manivela != null:
+		manivela.rotation.x = _rot_manivela_base + (progresso * TAU * 1.4)
+	if balde_poco != null:
+		balde_poco.position.y = _y_balde_poco_base - (sin(clampf(progresso, 0.0, 1.0) * PI) * 0.35)
+
+
+func _resetar_animacao_poco_parcial() -> void:
+	if not is_inside_tree() or not _manivela_base_capturada:
+		return
+	var raiz := get_parent() if get_parent() != null else self
+	var balde_poco := raiz.find_child("Poco_Balde_Corda", true, false) as Node3D
+	if balde_poco != null:
+		balde_poco.position.y = _y_balde_poco_base
 
 
 func resetar_tarefa() -> void:

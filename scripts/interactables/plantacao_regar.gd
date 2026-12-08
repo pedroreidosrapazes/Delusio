@@ -46,6 +46,13 @@ func obter_alvo_raio_localizador() -> Node3D:
 	return self
 
 
+func usa_interacao_segurar() -> bool:
+	if not pode_interagir() or concluida:
+		return false
+	_sincronizar_do_manager()
+	return regador_testado and balde_com_agua
+
+
 func interagir(jogador: Node3D = null) -> void:
 	if GameManager.instance != null and GameManager.instance.dia_atual != 1:
 		return
@@ -70,7 +77,15 @@ func interagir(jogador: Node3D = null) -> void:
 		_atualizar_raio_e_hud()
 		return
 
-	# Etapa 4: Balde cheio -> regar as plantas
+	# Etapa 4: Balde cheio -> regar as plantas (segurar [E] com feedback crescente)
+	if _iniciar_segurar_micro_interacao(
+		jogador,
+		1.7,
+		func() -> void: concluir_interacao_direta(jogador),
+		"Regando plantas"
+	):
+		return
+
 	super.interagir(jogador)
 
 

@@ -82,3 +82,44 @@ func concluir_interacao_direta(jogador: Node3D = null) -> void:
 
 func _executar_interacao(_jogador: Node3D) -> void:
 	pass
+
+
+func _resolver_player_micro_interacao(jogador: Node3D) -> Node3D:
+	if jogador != null and jogador.has_method("obter_hud"):
+		return jogador
+	if get_tree() != null:
+		return get_tree().get_first_node_in_group("player") as Node3D
+	return null
+
+
+func _iniciar_timing_micro_interacao(jogador: Node3D, callback: Callable, titulo: String) -> bool:
+	var p := _resolver_player_micro_interacao(jogador)
+	if p == null:
+		return false
+	if p.has_method("deve_usar_micro_interacao_imediata") and bool(p.deve_usar_micro_interacao_imediata()):
+		return false
+	var hud: Node = p.obter_hud() if p.has_method("obter_hud") else null
+	if hud == null or not hud.has_method("iniciar_timing"):
+		return false
+	hud.iniciar_timing(callback, self, titulo)
+	return true
+
+
+func _iniciar_segurar_micro_interacao(
+	jogador: Node3D,
+	duracao: float,
+	ao_concluir: Callable,
+	rotulo: String,
+	ao_progresso: Callable = Callable(),
+	ao_cancelar: Callable = Callable()
+) -> bool:
+	var p := _resolver_player_micro_interacao(jogador)
+	if p == null:
+		return false
+	if p.has_method("deve_usar_micro_interacao_imediata") and bool(p.deve_usar_micro_interacao_imediata()):
+		return false
+	var hud: Node = p.obter_hud() if p.has_method("obter_hud") else null
+	if hud == null or not hud.has_method("iniciar_segurar"):
+		return false
+	hud.iniciar_segurar(self, duracao, ao_concluir, rotulo, ao_progresso, ao_cancelar)
+	return true

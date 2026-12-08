@@ -85,6 +85,10 @@ func _executar_interacao(jogador: Node3D) -> void:
 			if GameManager.instance:
 				GameManager.instance.status_temporario.emit("Você precisa de Silver Tape para tampar o vazamento!")
 			return
+		if jogador.has_method("definir_silver_tape_visual") and not (jogador.has_method("possui_item") and jogador.possui_item(item_necessario)):
+			jogador.definir_silver_tape_visual(false)
+	if jogador != null and jogador.has_method("animar_uso_ferramenta"):
+		jogador.animar_uso_ferramenta(true)
 
 	concluida = true
 	interacao_ativa = false

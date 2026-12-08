@@ -233,12 +233,14 @@ func _definir_portas_bloqueadas(bloquear: bool) -> void:
 		return
 	for porta in get_tree().get_nodes_in_group("portas"):
 		if porta != null and is_instance_valid(porta) and ("bloqueada" in porta):
-			porta.bloqueada = bloquear
+			var eh_interna: bool = porta.has_method("eh_porta_interna") and bool(porta.eh_porta_interna())
+			porta.bloqueada = false if eh_interna else bloquear
 	var raiz := get_tree().current_scene
 	if raiz != null:
 		for porta in raiz.find_children("*", "PortaEntrada", true, false):
 			if porta != null and is_instance_valid(porta):
-				(porta as PortaEntrada).bloqueada = bloquear
+				var p_entrada := porta as PortaEntrada
+				p_entrada.bloqueada = false if p_entrada.eh_porta_interna() else bloquear
 
 
 func _configurar_radio_intro(bloquear: bool) -> void:

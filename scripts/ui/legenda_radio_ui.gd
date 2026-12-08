@@ -295,6 +295,10 @@ func _ao_expirar_ocultar() -> void:
 	)
 
 
+func ocultar_legenda_imediato() -> void:
+	_ao_desligar_radio()
+
+
 func _ao_desligar_radio() -> void:
 	_transmissao_ativa = false
 	_legenda_temporaria_global = false

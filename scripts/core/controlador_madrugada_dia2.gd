@@ -134,10 +134,13 @@ func iniciar_sequencia(pular_fade_dormir: bool = false) -> void:
 
 	var gerente := GameManager.instance
 	if gerente != null:
-		gerente.evento_madrugada_dia2_ativo = true
-		gerente.evento_madrugada_ativo = false
-		if gerente.has_method("_desativar_ameacas_e_eventos_noite"):
-			gerente._desativar_ameacas_e_eventos_noite()
+		if gerente.has_method("preparar_isolamento_madrugada_dia2"):
+			gerente.preparar_isolamento_madrugada_dia2()
+		else:
+			gerente.evento_madrugada_dia2_ativo = true
+			gerente.evento_madrugada_ativo = false
+			if gerente.has_method("_desativar_ameacas_e_eventos_noite"):
+				gerente._desativar_ameacas_e_eventos_noite()
 		gerente.atualizar_hud()
 
 	if pular_fade_dormir or DisplayServer.get_name() == "headless":
@@ -174,10 +177,13 @@ func _transicionar_para_acordou_quarto() -> void:
 	if gerente != null:
 		gerente.horario_atual = 2
 		gerente.precisa_aquecer = false
-		gerente.evento_madrugada_dia2_ativo = true
-		gerente.evento_madrugada_ativo = false
-		if gerente.has_method("_desativar_ameacas_e_eventos_noite"):
-			gerente._desativar_ameacas_e_eventos_noite()
+		if gerente.has_method("preparar_isolamento_madrugada_dia2"):
+			gerente.preparar_isolamento_madrugada_dia2()
+		else:
+			gerente.evento_madrugada_dia2_ativo = true
+			gerente.evento_madrugada_ativo = false
+			if gerente.has_method("_desativar_ameacas_e_eventos_noite"):
+				gerente._desativar_ameacas_e_eventos_noite()
 		if gerente.environment_noite != null and gerente.environment_noite.has_method("mudar_horario"):
 			gerente.environment_noite.mudar_horario(2, 0.2)
 		if gerente.has_method("_processar_desbloqueio_lanterna_horario"):
@@ -233,8 +239,6 @@ func _transicionar_para_acordou_quarto() -> void:
 
 	if gerente != null:
 		gerente.atualizar_hud()
-		if gerente.has_method("exibir_aviso") and DisplayServer.get_name() != "headless":
-			gerente.exibir_aviso("Um estalo metálico seco cortou o quintal.")
 
 
 func notificar_armadilha_inspecionada() -> void:
@@ -289,13 +293,14 @@ func _processar_acordou_quarto(_delta: float) -> void:
 		if hud != null and hud.has_method("disparar_flash_estatica_madrugada"):
 			hud.disparar_flash_estatica_madrugada(0.16)
 
-	# 4.75s: Pensamento ao acordar na Madrugada 2 sobre os passos no quintal
+	# 4.75s: Pensamento ao acordar na Madrugada 2 sobre o disparo no quintal
 	if not pensamento_acordar_exibido and tempo_na_etapa >= 4.75:
 		pensamento_acordar_exibido = true
 		if GameManager.instance != null and GameManager.instance.has_method("mostrar_pensamento"):
 			GameManager.instance.mostrar_pensamento(
-				"A armadilha disparou... Tem alguma coisa andando lá fora no quintal.",
-				4.5
+				"A armadilha disparou... Tem alguma coisa lá fora no quintal.",
+				4.5,
+				true
 			)
 
 	# Trava rígida: só avança para ENCONTRO_QUINTAL quando o jogador realmente sair da casa ou abrir a PortaEntrada
@@ -343,8 +348,6 @@ func _iniciar_encontro_quintal() -> void:
 
 	if GameManager.instance != null:
 		GameManager.instance.atualizar_hud()
-		if GameManager.instance.has_method("exibir_aviso") and DisplayServer.get_name() != "headless":
-			GameManager.instance.exibir_aviso("Algo está parado na neblina...")
 
 
 func _preparar_monstro_oculto_no_quintal() -> void:
@@ -457,8 +460,8 @@ func _processar_encontro_quintal(delta: float) -> void:
 		_tempo_apos_terceiro_passo += delta
 		if not _avisou_correr_casa:
 			_avisou_correr_casa = true
-			if GameManager.instance != null and GameManager.instance.has_method("exibir_aviso"):
-				GameManager.instance.exibir_aviso("Entre na casa agora!")
+			if GameManager.instance != null:
+				GameManager.instance.status_temporario.emit("Entre na casa agora!")
 		var dist_horizontal := _distancia_horizontal(player.global_position, _monstro_pivot.global_position)
 		if dist_horizontal <= 4.0 or _tempo_apos_terceiro_passo >= 2.0:
 			_iniciar_captura_final(true)
@@ -549,7 +552,8 @@ func _executar_salto_monstro(distancia_passo: float) -> void:
 		if GameManager.instance != null and GameManager.instance.has_method("mostrar_pensamento"):
 			GameManager.instance.mostrar_pensamento(
 				"Cada vez que a luz pisca... ele está mais perto!",
-				4.2
+				4.2,
+				true
 			)
 
 
@@ -583,8 +587,7 @@ func _iniciar_inversao_sala() -> void:
 
 	if GameManager.instance != null:
 		GameManager.instance.atualizar_hud()
-		if GameManager.instance.has_method("exibir_aviso") and DisplayServer.get_name() != "headless":
-			GameManager.instance.exibir_aviso("A porta trancou por fora.")
+		GameManager.instance.status_temporario.emit("A porta trancou por fora.")
 
 
 func _posicionar_monstro_dentro_sala() -> void:
@@ -1130,11 +1133,26 @@ func _preparar_armadilha_quintal_disparada() -> void:
 			ponto.modo_inspecao_madrugada = false
 
 
+func _eh_porta_interna_casa(node: Node) -> bool:
+	if node == null:
+		return false
+	if node.has_method("eh_porta_interna"):
+		return bool(node.eh_porta_interna())
+	var ctx := node.name.to_lower()
+	if node.get_parent() != null:
+		ctx += " " + node.get_parent().name.to_lower()
+	return ("quarto" in ctx) or ("banheiro" in ctx) or ("001" in ctx)
+
+
 func _definir_portas_bloqueadas(bloquear: bool) -> void:
 	if get_tree() == null:
 		return
 	for node in get_tree().get_nodes_in_group("portas"):
 		if node == null or not is_instance_valid(node):
+			continue
+		if _eh_porta_interna_casa(node):
+			if "bloqueada" in node:
+				node.bloqueada = false
 			continue
 		if "bloqueada" in node:
 			node.bloqueada = bloquear
@@ -1147,6 +1165,10 @@ func _fechar_e_trancar_portas_externas() -> void:
 		return
 	for node in get_tree().get_nodes_in_group("portas"):
 		if node == null or not is_instance_valid(node):
+			continue
+		if _eh_porta_interna_casa(node):
+			if "bloqueada" in node:
+				node.bloqueada = false
 			continue
 		if node.has_method("definir_aberta_instantaneo"):
 			node.definir_aberta_instantaneo(false)

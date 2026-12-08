@@ -89,6 +89,10 @@ func _executar_interacao(jogador: Node3D) -> void:
 		if restante < quantidade:
 			var coletado: int = quantidade - restante
 			print("Item coletado pelo jogador: ", id_item, " x", coletado)
+			if id_item == &"tabuas_cerca" and jogador.has_method("definir_tabuas_visual"):
+				jogador.definir_tabuas_visual(true)
+			elif id_item == &"silver_tape" and jogador.has_method("definir_silver_tape_visual"):
+				jogador.definir_silver_tape_visual(true)
 			BancoAudioDelusio.tocar_3d(pai_fx, &"item_coletar", global_position, -2.0, 14.0)
 			FabricaParticulasDelusio.disparar_burst_tarefa(pai_fx, &"item", global_position)
 			item_coletado.emit(id_item, coletado)

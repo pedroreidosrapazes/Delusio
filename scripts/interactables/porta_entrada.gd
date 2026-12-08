@@ -33,13 +33,22 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	_limpar_excecao_colisao_jogador()
 
+func eh_porta_interna() -> bool:
+	var ctx := name.to_lower()
+	if get_parent() != null:
+		ctx += " " + get_parent().name.to_lower()
+	return ("quarto" in ctx) or ("banheiro" in ctx) or ("001" in ctx)
+
+
 func inicializar_porta() -> void:
 	add_to_group("portas")
 	exigir_lanterna_a_noite = false
 	prompt_interacao = "Fechar Porta" if esta_aberta else "Abrir Porta"
 	_resolver_animation_player()
 	_deduzir_animacoes_automaticas()
-	if GameManager.instance != null and GameManager.instance.has_method("deve_bloquear_portas_intro"):
+	if eh_porta_interna():
+		bloqueada = false
+	elif GameManager.instance != null and GameManager.instance.has_method("deve_bloquear_portas_intro"):
 		if GameManager.instance.deve_bloquear_portas_intro():
 			bloqueada = true
 

@@ -15,6 +15,8 @@ const LEGENDA_RADIO_UI := preload("res://scripts/ui/legenda_radio_ui.gd")
 const TELA_GAME_OVER := preload("res://scripts/ui/tela_game_over.gd")
 const PAINEL_DEBUG_MODE := preload("res://scripts/ui/painel_debug_mode.gd")
 const TELA_APRESENTACAO_PREVIA := preload("res://scripts/ui/tela_apresentacao_previa.gd")
+const MINIGAME_TIMING_HUD := preload("res://scripts/ui/minigame_timing_hud.gd")
+const INTERACAO_SEGURAR := preload("res://scripts/ui/interacao_segurar.gd")
 
 @onready var label_tarefas: Label = $LabelTarefas
 @onready var reticula: ColorRect = $ColorRect
@@ -39,6 +41,8 @@ var _tween_pulso_lanterna: Tween = null
 var _timer_pulso_lanterna: Timer = null
 
 var _painel_sequencia: PainelSequenciaInteracao
+var _minigame_timing: Control = null
+var _interacao_segurar: Control = null
 var _painel_lista_tarefas: PainelListaTarefas
 var _legenda_radio: LegendaRadioUI
 var _label_dica_lista_tarefas: Label
@@ -87,10 +91,13 @@ var _ultimo_visivel_dica_debug: int = -1
 
 func _ready() -> void:
 	layer = 1
+	add_to_group("hud_principal")
 	_centralizar_reticula()
 
 	_criar_filtro_delusio()
 	_criar_painel_sequencia()
+	_criar_minigame_timing()
+	_criar_interacao_segurar()
 	_criar_painel_lista_tarefas()
 	_criar_legenda_radio()
 	_criar_prompt_interacao()
@@ -331,6 +338,10 @@ func obter_etiqueta_acao(acao: StringName) -> String:
 
 func _ao_dispositivo_entrada_alterado(novo_usando_controle: bool) -> void:
 	usando_controle = novo_usando_controle
+	if _minigame_timing != null:
+		_minigame_timing.definir_usando_controle(novo_usando_controle)
+	if _interacao_segurar != null:
+		_interacao_segurar.definir_usando_controle(novo_usando_controle)
 	_atualizar_prompt_interacao()
 	_atualizar_indicador_lanterna()
 	_atualizar_dica_lista_tarefas()
@@ -862,6 +873,13 @@ func limpar_fila_pensamentos() -> void:
 	_ocultar_pensamento_imediato()
 
 
+func limpar_pensamentos_madrugada() -> void:
+	limpar_fila_pensamentos()
+	definir_alerta_urgente_madrugada("", false)
+	if _legenda_radio != null and _legenda_radio.has_method("ocultar_legenda_imediato"):
+		_legenda_radio.ocultar_legenda_imediato()
+
+
 func _radio_legenda_ativa() -> bool:
 	return _legenda_radio != null and _legenda_radio.has_method("esta_exibindo_legenda_visivel") and _legenda_radio.esta_exibindo_legenda_visivel()
 
@@ -898,7 +916,8 @@ func mostrar_pensamento(texto: String, duracao: float = -1.0, imediato: bool = f
 		return
 	if GameManager.instance != null and GameManager.instance.em_pesadelo:
 		return
-	var eh_imediato := imediato or (GameManager.instance != null and bool(GameManager.instance.get("_proximo_pensamento_imediato")))
+	var eh_madrugada2 := GameManager.instance != null and GameManager.instance.evento_madrugada_dia2_ativo
+	var eh_imediato := imediato or eh_madrugada2 or (GameManager.instance != null and bool(GameManager.instance.get("_proximo_pensamento_imediato")))
 	var tempo_dinamico := calcular_tempo_exibicao_texto(texto)
 	var duracao_efetiva := tempo_dinamico if duracao <= 0.0 else maxf(duracao, tempo_dinamico)
 
@@ -911,23 +930,31 @@ func mostrar_pensamento(texto: String, duracao: float = -1.0, imediato: bool = f
 		return
 
 	if DisplayServer.get_name() == "headless":
+		if eh_imediato:
+			_fila_pensamentos.clear()
 		_ocultar_pensamento_imediato()
+		exibindo_mensagem = true
 		_texto_pensamento_atual = texto
 		_label_pensamento.text = '"%s"' % texto
 		_label_pensamento.visible = true
 		_label_pensamento.modulate.a = 1.0
 		return
 
-	if exibindo_mensagem and texto == _texto_pensamento_atual and not eh_imediato:
+	if texto == _texto_pensamento_atual and (exibindo_mensagem or (not eh_imediato)):
 		return
 	if not eh_imediato and not _fila_pensamentos.is_empty() and str(_fila_pensamentos[-1].get("texto", "")) == texto:
 		return
 
-	# Pensamentos de feedback imediato substituem o pensamento atual com fade rápido (0.12s);
-	# pensamentos narrativos sequenciais aguardam na fila sem sobreposição.
-	if eh_imediato and exibindo_mensagem and not _radio_legenda_ativa():
-		_substituir_pensamento_suave(texto, duracao_efetiva)
-		return
+	# Pensamentos imediatos (ou durante Madrugada 2) limpam pendências e substituem o texto atual
+	# sem encavalamento na tela.
+	if eh_imediato:
+		_fila_pensamentos.clear()
+		if exibindo_mensagem and not _radio_legenda_ativa():
+			_substituir_pensamento_suave(texto, duracao_efetiva)
+			return
+		if not _radio_legenda_ativa():
+			_exibir_pensamento_agora(texto, duracao_efetiva)
+			return
 
 	if exibindo_mensagem or _radio_legenda_ativa():
 		if _fila_pensamentos.size() < 6:
@@ -1024,6 +1051,80 @@ func _criar_painel_sequencia() -> void:
 	add_child(_painel_sequencia)
 
 
+func _criar_minigame_timing() -> void:
+	if _minigame_timing != null:
+		return
+	_minigame_timing = MINIGAME_TIMING_HUD.new()
+	_minigame_timing.definir_usando_controle(usando_controle)
+	_minigame_timing.timing_iniciado.connect(func(_t: String): _atualizar_prompt_interacao())
+	_minigame_timing.timing_finalizado.connect(func(_s: bool): _atualizar_prompt_interacao())
+	add_child(_minigame_timing)
+
+
+func _criar_interacao_segurar() -> void:
+	if _interacao_segurar != null:
+		return
+	_interacao_segurar = INTERACAO_SEGURAR.new()
+	_interacao_segurar.definir_usando_controle(usando_controle)
+	_interacao_segurar.segurar_iniciado.connect(func(_r: String): _atualizar_prompt_interacao())
+	_interacao_segurar.segurar_concluido.connect(func(): _atualizar_prompt_interacao())
+	_interacao_segurar.segurar_cancelado.connect(func(): _atualizar_prompt_interacao())
+	add_child(_interacao_segurar)
+
+
+func obter_minigame_timing() -> Control:
+	return _minigame_timing
+
+
+func obter_interacao_segurar() -> Control:
+	return _interacao_segurar
+
+
+func esta_em_minigame_timing() -> bool:
+	return _minigame_timing != null and _minigame_timing.esta_ativo()
+
+
+func esta_em_interacao_segurar() -> bool:
+	return _interacao_segurar != null and _interacao_segurar.esta_ativo()
+
+
+func iniciar_timing(
+	callback: Callable,
+	alvo_3d: Node3D = null,
+	titulo: String = "",
+	ponto_ancora: Vector3 = Vector3.INF
+) -> void:
+	_criar_minigame_timing()
+	cancelar_segurar()
+	if _minigame_timing != null:
+		_minigame_timing.iniciar_timing(callback, alvo_3d, titulo, ponto_ancora)
+
+
+func cancelar_timing() -> void:
+	if _minigame_timing != null:
+		_minigame_timing.cancelar_timing()
+
+
+func iniciar_segurar(
+	alvo: Node3D,
+	duracao: float,
+	ao_concluir: Callable,
+	rotulo: String = "",
+	ao_progresso: Callable = Callable(),
+	ao_cancelar: Callable = Callable(),
+	ponto_ancora: Vector3 = Vector3.INF
+) -> void:
+	_criar_interacao_segurar()
+	cancelar_timing()
+	if _interacao_segurar != null:
+		_interacao_segurar.iniciar_segurar(alvo, duracao, ao_concluir, rotulo, ao_progresso, ao_cancelar, ponto_ancora)
+
+
+func cancelar_segurar() -> void:
+	if _interacao_segurar != null:
+		_interacao_segurar.cancelar_segurar()
+
+
 func _criar_prompt_interacao() -> void:
 	_label_prompt_interacao = Label.new()
 	_label_prompt_interacao.name = "LabelPromptInteracao"
@@ -1058,7 +1159,7 @@ func _atualizar_prompt_interacao() -> void:
 		_label_prompt_interacao.visible = false
 		return
 
-	if (menu_medicamentos != null and menu_medicamentos.visible) or (painel_leitura != null and painel_leitura.visible) or (_painel_debug != null and _painel_debug.visible) or (player != null and (player.esta_em_interacao_sequencia() or (player.has_method("esta_olhando_janela") and player.esta_olhando_janela()))):
+	if (menu_medicamentos != null and menu_medicamentos.visible) or (painel_leitura != null and painel_leitura.visible) or (_painel_debug != null and _painel_debug.visible) or esta_em_minigame_timing() or esta_em_interacao_segurar() or (player != null and (player.esta_em_interacao_sequencia() or (player.has_method("esta_olhando_janela") and player.esta_olhando_janela()))):
 		_label_prompt_interacao.visible = false
 		return
 
@@ -1072,6 +1173,8 @@ func _atualizar_prompt_interacao() -> void:
 			_alvo_focado_atual.tamanho_sequencia,
 			_alvo_focado_atual.tempo_limite_sequencia
 		]
+	elif _alvo_focado_atual.has_method("usa_interacao_segurar") and bool(_alvo_focado_atual.usa_interacao_segurar()):
+		novo_prompt_txt = "Segure %s %s" % [key_interact, prompt]
 	else:
 		novo_prompt_txt = "%s %s" % [key_interact, prompt]
 
@@ -1084,6 +1187,8 @@ func _atualizar_prompt_interacao() -> void:
 
 
 func _ao_sequencia_iniciada(sequencia: Array[int], tempo_limite: float, titulo: String) -> void:
+	cancelar_timing()
+	cancelar_segurar()
 	if _label_prompt_interacao:
 		_label_prompt_interacao.visible = false
 	if _temporizador:
@@ -1586,6 +1691,8 @@ func _on_status_temporario(mensagem: String) -> void:
 
 
 func _ao_game_over(resumo: Dictionary) -> void:
+	cancelar_timing()
+	cancelar_segurar()
 	_aguardando_banner_noite = false
 	if _tween_banner_noite and _tween_banner_noite.is_valid():
 		_tween_banner_noite.kill()
@@ -1631,8 +1738,10 @@ func _ao_noite_sobrevivida(dia_concluido: int, dias_sobr: int, _novo_rec: bool) 
 
 func _on_dia_iniciado(_dia: int) -> void:
 	limpar_fila_pensamentos()
+	encerrar_destaque_lanterna_liberada()
 	definir_alerta_urgente_madrugada("", false)
 	definir_vinheta_esconderijo_madrugada(false)
+	_sincronizar_hotbar()
 	if _painel_lista_tarefas != null:
 		_painel_lista_tarefas.atualizar_lista()
 	if GameManager.instance != null and GameManager.instance.jogo_encerrado:
@@ -1897,6 +2006,8 @@ func disparar_flash_estatica_madrugada(duracao: float = 0.28) -> void:
 
 
 func limpar_efeitos_para_fim_demo() -> void:
+	cancelar_timing()
+	cancelar_segurar()
 	_aguardando_banner_noite = false
 	_token_status_temp += 1
 	definir_alerta_urgente_madrugada("", false)

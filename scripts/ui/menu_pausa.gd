@@ -210,6 +210,12 @@ func _input(event: InputEvent) -> void:
 						painel.fechar()
 						get_viewport().set_input_as_handled()
 						return
+				for timing_hud in get_tree().get_nodes_in_group("minigame_timing_hud"):
+					if timing_hud != null and timing_hud.has_method("esta_ativo") and timing_hud.esta_ativo():
+						if timing_hud.has_method("cancelar_timing"):
+							timing_hud.cancelar_timing()
+						get_viewport().set_input_as_handled()
+						return
 			# Durante o gameplay livre no controle, apenas Start/Menu abre a pausa (botão B cancela ações/minigames).
 			if event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
 				return

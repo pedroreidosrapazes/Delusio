@@ -73,7 +73,7 @@ func interagir(jogador: Node3D = null) -> void:
 
 	_tocar_som_pegar()
 
-	var msg_pensamento := "Peguei as tábuas. Vou fechar aquele buraco na janela da casa antes que escureça."
+	var msg_pensamento := "Com essas tábuas dá para fechar aquela abertura da janela."
 	if GameManager.instance != null:
 		GameManager.instance.mostrar_pensamento(msg_pensamento, 4.2)
 		GameManager.instance.status_temporario.emit("Vá até a janela aberta da casa e pregue as tábuas.")

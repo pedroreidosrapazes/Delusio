@@ -17,7 +17,7 @@ var concluida: bool = false
 
 
 func _init() -> void:
-	exigir_sequencia_direcional = true
+	exigir_sequencia_direcional = false
 	tamanho_sequencia = 5
 	tempo_limite_sequencia = 6.5
 
@@ -52,6 +52,13 @@ func interagir(jogador: Node3D = null) -> void:
 				GameManager.instance.status_temporario.emit("Você precisa das Tábuas (no paiol) para consertar a cerca!")
 			return
 
+	if _iniciar_timing_micro_interacao(
+		jogador,
+		func() -> void: concluir_interacao_direta(jogador),
+		"Pregar tábuas na cerca"
+	):
+		return
+
 	super.interagir(jogador)
 
 
@@ -64,6 +71,8 @@ func _executar_interacao(jogador: Node3D) -> void:
 			if GameManager.instance:
 				GameManager.instance.status_temporario.emit("Você precisa das Tábuas (no paiol) para consertar a cerca!")
 			return
+		if jogador.has_method("definir_tabuas_visual") and not (jogador.has_method("possui_item") and jogador.possui_item(item_necessario)):
+			jogador.definir_tabuas_visual(false)
 
 	concluida = true
 	interacao_ativa = false

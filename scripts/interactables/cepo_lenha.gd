@@ -102,6 +102,20 @@ func _rachar_tora(player: Player) -> void:
 				player.mostrar_aviso("Selecione o machado na hotbar para cortar.")
 			return
 
+	if _iniciar_timing_micro_interacao(
+		player,
+		func() -> void: _executar_rachar_tora(player),
+		"Rachar lenha (%d/%d)" % [toras_rachadas + 1, toras_necessarias]
+	):
+		return
+
+	_executar_rachar_tora(player)
+
+
+func _executar_rachar_tora(player: Player) -> void:
+	if concluida or _cortando or not _tem_tora_no_cepo:
+		return
+
 	_cortando = true
 
 	if player != null and player.has_method("animar_golpe_machado"):
@@ -120,6 +134,8 @@ func _rachar_tora(player: Player) -> void:
 		audio_machado.stream = som_rachar
 		audio_machado.pitch_scale = randf_range(0.9, 1.1)
 		audio_machado.play()
+	else:
+		BancoAudioDelusio.tocar_3d(self, &"tarefa_cerca", global_position, -2.0, 18.0)
 
 	if particulas_lascas != null:
 		particulas_lascas.restart()

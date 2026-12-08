@@ -50,11 +50,13 @@ var _luz_lanterna_acesa: bool = false
 
 const CENA_BALDE_MAO: PackedScene = preload("res://assets/props/balde/balde_dread_fields.glb")
 const CENA_ARMADILHA_MAO: PackedScene = preload("res://assets/armadilha de urso/armadilha_urso_dread_fields.glb")
+const CENA_SILVER_TAPE_MAO: PackedScene = preload("res://assets/props/fita_silver_tape/fita_silver_tape.blend")
 const TEX_TRIGO_COLHIDO: Texture2D = preload("res://assets/props/celeiro/tex_trigo_colhido_dread.png")
 const TEX_MADEIRA_TABUAS: Texture2D = preload("res://assets/props/celeiro/tex_madeira_baia_dread.png")
 const MAT_FOICE_MADEIRA: Material = preload("res://materials/props/mat_foice_madeira.tres")
 const MAT_FOICE_FERRO: Material = preload("res://materials/props/mat_foice_ferro.tres")
 const SCRIPT_MACHADO_VISUAL: Script = preload("res://scripts/player/machado_visual.gd")
+const FERRAMENTA_SWAY_SCRIPT: Script = preload("res://scripts/player/ferramenta_sway.gd")
 
 var tem_foice: bool = false
 var tem_machado: bool = false
@@ -62,15 +64,18 @@ var tem_balde: bool = false
 var balde_cheio: bool = false
 var tem_trigo: bool = false
 var tem_tabuas: bool = false
+var tem_silver_tape: bool = false
 var tem_armadilha: bool = false
 var _foice_mao: Node3D = null
 var _balde_mao: Node3D = null
 var _trigo_mao: Node3D = null
 var _tabuas_mao: Node3D = null
+var _silver_tape_mao: Node3D = null
 var _armadilha_mao: Node3D = null
 var _tween_foice: Tween = null
 var _tween_aviso: Tween = null
 var _rot_foice_base: Vector3 = Vector3(-0.18, 0.25, 0.15)
+var ferramenta_sway: Node3D = null
 
 @export_category("Câmera")
 @export var sensibilidade_mouse: float = 0.002
@@ -104,6 +109,15 @@ var luz_preenchimento_lanterna: OmniLight3D = null
 
 var tempo_balanco: float = 0.0
 var posicao_original_camera: Vector3
+var _bob_camera_offset: Vector3 = Vector3.ZERO
+var _fov_base_camera: float = 75.0
+var _zoom_interacao_alvo: float = 0.0
+var _zoom_interacao_atual: float = 0.0
+var _shake_restante: float = 0.0
+var _shake_duracao: float = 0.0
+var _shake_intensidade: float = 0.0
+var _shake_offset_pos: Vector3 = Vector3.ZERO
+var _shake_offset_rot: Vector3 = Vector3.ZERO
 
 var _desafio_sequencia: SequenciaDirecionalDesafio = SequenciaDirecionalDesafio.new()
 var _interacao_ativa_alvo: Interactable = null
@@ -144,6 +158,8 @@ func _ready() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	if camera:
 		posicao_original_camera = camera.transform.origin
+		_fov_base_camera = camera.fov
+	_garantir_ferramenta_sway()
 	_garantir_luz_preenchimento_lanterna()
 	if luz_lanterna:
 		_aplicar_configuracao_lanterna()
@@ -252,6 +268,8 @@ func definir_controle_travado(travado: bool) -> void:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		_timer_som_movimento = 0.0
+		definir_zoom_interacao(0.0)
+		definir_esforco_segurar(false)
 		if olhando_para_tras:
 			_definir_olhar_para_tras(false)
 
@@ -278,20 +296,25 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Controle de rotação da câmera pelo mouse
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		_aplicar_rotacao_camera_delta(event.relative.x * sensibilidade_mouse, event.relative.y * sensibilidade_mouse)
+		if ferramenta_sway != null and not esta_olhando_janela() and not esta_escondido():
+			ferramenta_sway.registrar_movimento_mouse(event.relative)
 
 	# Alternar captura do cursor do mouse
 	if event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		if not esta_em_minigame_timing():
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-			if not _tentar_rachar_lenha_mirando():
-				_tentar_rocar_plantacao()
+			if not esta_em_minigame_timing() and not esta_em_interacao_segurar():
+				if not _tentar_rachar_lenha_mirando():
+					_tentar_rocar_plantacao()
 		else:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	elif InputMap.has_action(&"primary_action") and event.is_action_pressed(&"primary_action"):
-		if not _tentar_rachar_lenha_mirando():
-			_tentar_rocar_plantacao()
+		if not esta_em_minigame_timing() and not esta_em_interacao_segurar():
+			if not _tentar_rachar_lenha_mirando():
+				_tentar_rocar_plantacao()
 
 	# Se estiver espiando pela janela, sair com [E]/[A], [Esc]/[B] ou Botão Direito
 	if esta_olhando_janela():
@@ -341,7 +364,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	# Tecla de Interação
 	if event.is_action_pressed("interact"):
-		tentar_interagir()
+		if not esta_em_minigame_timing() and not esta_em_interacao_segurar():
+			tentar_interagir()
 
 	# Tecla da Lanterna
 	if event.is_action_pressed("flashlight"):
@@ -361,6 +385,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			break
 
 
+func _garantir_sincronia_lanterna_horario() -> void:
+	if lanterna_desbloqueada:
+		return
+	if GameManager.instance == null:
+		return
+	if GameManager.instance.jogo_encerrado or GameManager.instance.em_pesadelo:
+		return
+	if GameManager.instance.horario_atual >= 1 or GameManager.instance.evento_madrugada_ativo or GameManager.instance.evento_madrugada_dia2_ativo:
+		definir_lanterna_desbloqueada(true, false)
+
+
 func definir_lanterna_desbloqueada(desbloqueada: bool, selecionar_automaticamente: bool = false) -> void:
 	if lanterna_desbloqueada == desbloqueada:
 		if not desbloqueada:
@@ -368,7 +403,18 @@ func definir_lanterna_desbloqueada(desbloqueada: bool, selecionar_automaticament
 			_luz_lanterna_acesa = false
 			if _indice_slot_selecionado == 0:
 				_indice_slot_selecionado = 1
+				hotbar_selecionada.emit(_indice_slot_selecionado)
 			_atualizar_aparencia_lanterna()
+			lanterna_desbloqueada_alterada.emit(false)
+			hotbar_alterada.emit()
+		else:
+			if selecionar_automaticamente:
+				_luz_lanterna_acesa = false
+				selecionar_slot(0)
+			else:
+				_atualizar_aparencia_lanterna()
+			lanterna_desbloqueada_alterada.emit(true)
+			hotbar_alterada.emit()
 		return
 
 	lanterna_desbloqueada = desbloqueada
@@ -394,6 +440,7 @@ func definir_lanterna_desbloqueada(desbloqueada: bool, selecionar_automaticament
 
 
 func alternar_lanterna() -> void:
+	_garantir_sincronia_lanterna_horario()
 	if not lanterna_desbloqueada:
 		return
 	if _lanterna_bloqueada_temporariamente:
@@ -540,13 +587,20 @@ func selecionar_slot(indice: int) -> void:
 	if indice < 0 or indice >= HOTBAR_SLOTS:
 		return
 	if _slots_hotbar[indice]["id"] == &"lanterna" and not lanterna_desbloqueada:
-		return
+		_garantir_sincronia_lanterna_horario()
+		if not lanterna_desbloqueada:
+			return
 	var trocou := _indice_slot_selecionado != indice
 	_indice_slot_selecionado = indice
-	_lanterna_equipada = lanterna_desbloqueada and (_slots_hotbar[indice]["id"] == &"lanterna")
+	var id_sel: StringName = _slots_hotbar[indice]["id"]
+	_lanterna_equipada = lanterna_desbloqueada and (id_sel == &"lanterna")
 	_atualizar_aparencia_lanterna()
 	_atualizar_aparencia_foice()
 	_atualizar_aparencia_machado()
+	if id_sel == &"silver_tape":
+		definir_silver_tape_visual(true)
+	elif id_sel == &"tabuas_cerca":
+		definir_tabuas_visual(true)
 	if trocou and is_inside_tree():
 		BancoAudioDelusio.tocar_2d(self, &"hotbar_troca", -10.0, 0.04)
 	lanterna_estado_alterado.emit(esta_com_lanterna_acesa())
@@ -589,6 +643,8 @@ func aplicar_olhar_controle(look_vec: Vector2, delta: float) -> void:
 		curva.x * sensibilidade_controle * delta,
 		curva.y * sensibilidade_controle * delta
 	)
+	if ferramenta_sway != null and not esta_olhando_janela() and not esta_escondido():
+		ferramenta_sway.registrar_movimento_mouse(curva * 1200.0 * delta)
 
 
 func _resolver_direcao_sequencia_evento(event: InputEvent) -> int:
@@ -671,6 +727,10 @@ func adicionar_item(id: StringName, quantidade: int) -> int:
 		return quantidade
 	_slots_hotbar[alvo]["id"] = id
 	_slots_hotbar[alvo]["quantidade"] = int(_slots_hotbar[alvo]["quantidade"]) + adicionado
+	if id == &"silver_tape":
+		definir_silver_tape_visual(true)
+	elif id == &"tabuas_cerca":
+		definir_tabuas_visual(true)
 	hotbar_alterada.emit()
 	return quantidade - adicionado
 
@@ -704,6 +764,12 @@ func consumir_item(id: StringName, quantidade: int = 1) -> bool:
 				_slots_hotbar[indice]["quantidade"] = qtd_slot
 			if restante <= 0:
 				break
+	if id == &"silver_tape" and not possui_item(&"silver_tape"):
+		definir_silver_tape_visual(false)
+	elif id == &"tabuas_cerca" and not possui_item(&"tabuas_cerca"):
+		var segurando_tabuas_janela := GameManager.instance != null and GameManager.instance.jogador_com_tabuas
+		if not segurando_tabuas_janela:
+			definir_tabuas_visual(false)
 	hotbar_alterada.emit()
 	return true
 
@@ -887,12 +953,101 @@ func _atualizar_aparencia_foice() -> void:
 		_foice_mao.visible = esta_com_foice_selecionada()
 
 
+func _garantir_ferramenta_sway() -> Node3D:
+	if camera == null:
+		return null
+	if ferramenta_sway != null and is_instance_valid(ferramenta_sway):
+		return ferramenta_sway
+	ferramenta_sway = camera.get_node_or_null("FerramentaSway") as Node3D
+	if ferramenta_sway == null:
+		ferramenta_sway = FERRAMENTA_SWAY_SCRIPT.new()
+		ferramenta_sway.name = "FerramentaSway"
+		camera.add_child(ferramenta_sway)
+	for nome_item in ["MachadoPlayer", "FoiceMao", "BaldeMao", "TrigoMao", "TabuasMao", "ArmadilhaMao"]:
+		var item_cam := camera.get_node_or_null(nome_item) as Node3D
+		if item_cam != null and item_cam.get_parent() == camera:
+			item_cam.reparent(ferramenta_sway, false)
+	return ferramenta_sway
+
+
+func _obter_pai_ferramentas() -> Node3D:
+	var sway := _garantir_ferramenta_sway()
+	return sway if sway != null else camera
+
+
+func _buscar_item_mao(nome: String) -> Node3D:
+	if camera == null:
+		return null
+	var sway := _garantir_ferramenta_sway()
+	if sway != null:
+		var no_sway := sway.get_node_or_null(nome) as Node3D
+		if no_sway != null:
+			return no_sway
+	var no_cam := camera.get_node_or_null(nome) as Node3D
+	if no_cam != null and sway != null:
+		no_cam.reparent(sway, false)
+	return no_cam
+
+
+func obter_hud() -> Node:
+	if get_tree() == null:
+		return null
+	var hud_grupo := get_tree().get_first_node_in_group("hud_principal")
+	if hud_grupo != null:
+		return hud_grupo
+	if get_tree().current_scene != null:
+		return get_tree().current_scene.get_node_or_null("Hud")
+	return null
+
+
+func esta_em_minigame_timing() -> bool:
+	var hud := obter_hud()
+	return hud != null and hud.has_method("esta_em_minigame_timing") and bool(hud.esta_em_minigame_timing())
+
+
+func esta_em_interacao_segurar() -> bool:
+	var hud := obter_hud()
+	return hud != null and hud.has_method("esta_em_interacao_segurar") and bool(hud.esta_em_interacao_segurar())
+
+
+func deve_usar_micro_interacao_imediata() -> bool:
+	return DisplayServer.get_name() == "headless" and not bool(get_meta("_forcar_micro_interacoes_teste", false))
+
+
+func animar_uso_ferramenta(sucesso: bool = true) -> void:
+	var sway: Node3D = _garantir_ferramenta_sway()
+	var intensidade_shake := 0.032 if sucesso else 0.015
+	var duracao_shake := 0.14 if sucesso else 0.09
+	if sway != null and sway.has_method("animar_uso_ferramenta"):
+		sway.animar_uso_ferramenta(sucesso, func() -> void:
+			aplicar_camera_shake(intensidade_shake, duracao_shake)
+		)
+	else:
+		aplicar_camera_shake(intensidade_shake, duracao_shake)
+
+
+func aplicar_camera_shake(intensidade: float = 0.03, duracao: float = 0.14) -> void:
+	_shake_intensidade = maxf(_shake_intensidade, maxf(0.0, intensidade))
+	_shake_duracao = maxf(duracao, 0.04)
+	_shake_restante = _shake_duracao
+
+
+func definir_zoom_interacao(fator: float) -> void:
+	_zoom_interacao_alvo = clampf(fator, 0.0, 1.0)
+
+
+func definir_esforco_segurar(ativo: bool, progresso: float = 0.0) -> void:
+	var sway: Node3D = _garantir_ferramenta_sway()
+	if sway != null and sway.has_method("definir_esforco_segurar"):
+		sway.definir_esforco_segurar(ativo, progresso)
+
+
 func _garantir_foice_mao() -> void:
 	if camera == null:
 		return
 	if _foice_mao != null and is_instance_valid(_foice_mao):
 		return
-	_foice_mao = camera.get_node_or_null("FoiceMao") as Node3D
+	_foice_mao = _buscar_item_mao("FoiceMao")
 	if _foice_mao != null:
 		_rot_foice_base = _foice_mao.rotation
 		var mat_madeira := MAT_FOICE_MADEIRA
@@ -935,7 +1090,9 @@ func _garantir_foice_mao() -> void:
 		lamina.rotation = Vector3(0.0, 0.0, -0.22)
 		_foice_mao.add_child(lamina)
 
-		camera.add_child(_foice_mao)
+		var pai_mao := _obter_pai_ferramentas()
+		if pai_mao != null:
+			pai_mao.add_child(_foice_mao)
 	_foice_mao.visible = tem_foice
 
 
@@ -1015,11 +1172,20 @@ func limpar_estado_itens_dia() -> void:
 		sair_vigilia_janela()
 	if esta_escondido():
 		sair_esconderijo()
+	definir_zoom_interacao(0.0)
+	definir_esforco_segurar(false)
+	_shake_restante = 0.0
+	_shake_intensidade = 0.0
+	_shake_offset_pos = Vector3.ZERO
+	_shake_offset_rot = Vector3.ZERO
+	if ferramenta_sway != null:
+		ferramenta_sway.resetar()
 	desequipar_foice()
 	desequipar_machado()
 	definir_balde_visual(false, false)
 	definir_trigo_visual(false)
 	definir_tabuas_visual(false)
+	definir_silver_tape_visual(false)
 	definir_armadilha_visual(false)
 	desbloquear_interferencia_lanterna()
 	definir_controle_travado(false)
@@ -1032,7 +1198,7 @@ func esta_com_machado_selecionado() -> bool:
 func _atualizar_aparencia_machado() -> void:
 	if camera == null:
 		return
-	var machado := camera.get_node_or_null("MachadoPlayer") as Node3D
+	var machado := _buscar_item_mao("MachadoPlayer")
 	if machado != null:
 		machado.visible = esta_com_machado_selecionado()
 
@@ -1046,18 +1212,46 @@ func animar_golpe_machado() -> void:
 func _garantir_machado_visual() -> Node3D:
 	if camera == null:
 		return null
-	var machado := camera.get_node_or_null("MachadoPlayer") as Node3D
+	var machado := _buscar_item_mao("MachadoPlayer")
 	if machado == null:
 		machado = MachadoVisual.new() if SCRIPT_MACHADO_VISUAL != null else Node3D.new()
 		machado.name = "MachadoPlayer"
 		machado.position = Vector3(0.32, -0.24, -0.46)
 		machado.rotation = Vector3(-0.15, 0.2, 0.08)
 		machado.visible = false
-		camera.add_child(machado)
+		var pai_mao := _obter_pai_ferramentas()
+		if pai_mao != null:
+			pai_mao.add_child(machado)
 	return machado
 
 
+func _ocultar_outros_itens_temporarios_mao(exceto: StringName) -> void:
+	if exceto != &"balde" and tem_balde:
+		tem_balde = false
+		balde_cheio = false
+		if _balde_mao != null and is_instance_valid(_balde_mao):
+			_balde_mao.visible = false
+	if exceto != &"trigo" and tem_trigo:
+		tem_trigo = false
+		if _trigo_mao != null and is_instance_valid(_trigo_mao):
+			_trigo_mao.visible = false
+	if exceto != &"tabuas" and tem_tabuas:
+		tem_tabuas = false
+		if _tabuas_mao != null and is_instance_valid(_tabuas_mao):
+			_tabuas_mao.visible = false
+	if exceto != &"silver_tape" and tem_silver_tape:
+		tem_silver_tape = false
+		if _silver_tape_mao != null and is_instance_valid(_silver_tape_mao):
+			_silver_tape_mao.visible = false
+	if exceto != &"armadilha" and tem_armadilha:
+		tem_armadilha = false
+		if _armadilha_mao != null and is_instance_valid(_armadilha_mao):
+			_armadilha_mao.visible = false
+
+
 func definir_balde_visual(segurando: bool, com_agua: bool = false) -> void:
+	if segurando:
+		_ocultar_outros_itens_temporarios_mao(&"balde")
 	tem_balde = segurando
 	balde_cheio = segurando and com_agua
 	var balde := _garantir_balde_visual()
@@ -1081,7 +1275,7 @@ func _garantir_balde_visual() -> Node3D:
 		return null
 	if _balde_mao != null and is_instance_valid(_balde_mao):
 		return _balde_mao
-	_balde_mao = camera.get_node_or_null("BaldeMao") as Node3D
+	_balde_mao = _buscar_item_mao("BaldeMao")
 	if _balde_mao == null:
 		var inst := CENA_BALDE_MAO.instantiate() as Node3D
 		if inst == null:
@@ -1091,7 +1285,9 @@ func _garantir_balde_visual() -> Node3D:
 		inst.rotation_degrees = Vector3(4.0, 14.0, -4.0)
 		inst.scale = Vector3(0.76, 0.76, 0.76)
 		inst.visible = false
-		camera.add_child(inst)
+		var pai_mao := _obter_pai_ferramentas()
+		if pai_mao != null:
+			pai_mao.add_child(inst)
 		_balde_mao = inst
 		_aplicar_materiais_balde_dread(_balde_mao)
 	return _balde_mao
@@ -1116,6 +1312,8 @@ func _aplicar_materiais_balde_dread(raiz: Node) -> void:
 
 
 func definir_trigo_visual(segurando: bool) -> void:
+	if segurando:
+		_ocultar_outros_itens_temporarios_mao(&"trigo")
 	tem_trigo = segurando
 	var trigo := _garantir_trigo_visual()
 	if trigo != null:
@@ -1127,7 +1325,7 @@ func _garantir_trigo_visual() -> Node3D:
 		return null
 	if _trigo_mao != null and is_instance_valid(_trigo_mao):
 		return _trigo_mao
-	_trigo_mao = camera.get_node_or_null("TrigoMao") as Node3D
+	_trigo_mao = _buscar_item_mao("TrigoMao")
 	if _trigo_mao == null:
 		var mi := MeshInstance3D.new()
 		mi.name = "TrigoMao"
@@ -1149,13 +1347,17 @@ func _garantir_trigo_visual() -> Node3D:
 		mi.position = Vector3(-0.28, -0.30, -0.46)
 		mi.rotation_degrees = Vector3(16.0, 12.0, -14.0)
 		mi.visible = false
-		camera.add_child(mi)
+		var pai_mao := _obter_pai_ferramentas()
+		if pai_mao != null:
+			pai_mao.add_child(mi)
 		_trigo_mao = mi
 	return _trigo_mao
 
 
 ## Exibe ou oculta o feixe de tábuas carregado na lateral da câmera.
 func definir_tabuas_visual(segurando: bool) -> void:
+	if segurando:
+		_ocultar_outros_itens_temporarios_mao(&"tabuas")
 	tem_tabuas = segurando
 	var tabuas := _garantir_tabuas_visual()
 	if tabuas != null:
@@ -1167,7 +1369,7 @@ func _garantir_tabuas_visual() -> Node3D:
 		return null
 	if _tabuas_mao != null and is_instance_valid(_tabuas_mao):
 		return _tabuas_mao
-	_tabuas_mao = camera.get_node_or_null("TabuasMao") as Node3D
+	_tabuas_mao = _buscar_item_mao("TabuasMao")
 	if _tabuas_mao == null:
 		var raiz := Node3D.new()
 		raiz.name = "TabuasMao"
@@ -1199,13 +1401,69 @@ func _garantir_tabuas_visual() -> Node3D:
 			raiz.add_child(mi)
 
 		raiz.visible = false
-		camera.add_child(raiz)
+		var pai_mao := _obter_pai_ferramentas()
+		if pai_mao != null:
+			pai_mao.add_child(raiz)
 		_tabuas_mao = raiz
 	return _tabuas_mao
 
 
+## Exibe ou oculta o rolo de Silver Tape na mão do jogador.
+func definir_silver_tape_visual(segurando: bool) -> void:
+	if segurando:
+		_ocultar_outros_itens_temporarios_mao(&"silver_tape")
+	tem_silver_tape = segurando
+	var fita := _garantir_silver_tape_visual()
+	if fita != null:
+		fita.visible = tem_silver_tape
+
+
+func _garantir_silver_tape_visual() -> Node3D:
+	if camera == null:
+		return null
+	if _silver_tape_mao != null and is_instance_valid(_silver_tape_mao):
+		return _silver_tape_mao
+	_silver_tape_mao = _buscar_item_mao("SilverTapeMao")
+	if _silver_tape_mao == null:
+		var raiz := Node3D.new()
+		raiz.name = "SilverTapeMao"
+		raiz.position = Vector3(-0.26, -0.26, -0.42)
+		raiz.rotation_degrees = Vector3(28.0, 18.0, -14.0)
+
+		var inst := CENA_SILVER_TAPE_MAO.instantiate() as Node3D if CENA_SILVER_TAPE_MAO != null else null
+		if inst != null:
+			inst.scale = Vector3(0.75, 0.75, 0.75)
+			raiz.add_child(inst)
+			_aplicar_materiais_balde_dread(inst)
+		else:
+			var mi := MeshInstance3D.new()
+			mi.name = "SilverTapeMesh"
+			var cyl := CylinderMesh.new()
+			cyl.radial_segments = 12
+			cyl.top_radius = 0.068
+			cyl.bottom_radius = 0.068
+			cyl.height = 0.048
+			mi.mesh = cyl
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color(0.68, 0.71, 0.75, 1.0)
+			mat.roughness = 0.55
+			mat.metallic = 0.25
+			mat.metallic_specular = 0.1
+			mi.material_override = mat
+			raiz.add_child(mi)
+
+		raiz.visible = false
+		var pai_mao := _obter_pai_ferramentas()
+		if pai_mao != null:
+			pai_mao.add_child(raiz)
+		_silver_tape_mao = raiz
+	return _silver_tape_mao
+
+
 ## Exibe ou oculta a armadilha de urso carregada na lateral inferior da câmera.
 func definir_armadilha_visual(segurando: bool) -> void:
+	if segurando:
+		_ocultar_outros_itens_temporarios_mao(&"armadilha")
 	tem_armadilha = segurando
 	var armadilha := _garantir_armadilha_visual()
 	if armadilha != null:
@@ -1217,7 +1475,7 @@ func _garantir_armadilha_visual() -> Node3D:
 		return null
 	if _armadilha_mao != null and is_instance_valid(_armadilha_mao):
 		return _armadilha_mao
-	_armadilha_mao = camera.get_node_or_null("ArmadilhaMao") as Node3D
+	_armadilha_mao = _buscar_item_mao("ArmadilhaMao")
 	if _armadilha_mao == null:
 		var inst := CENA_ARMADILHA_MAO.instantiate() as Node3D
 		if inst == null:
@@ -1233,7 +1491,9 @@ func _garantir_armadilha_visual() -> Node3D:
 		if mand_dir != null:
 			mand_dir.rotation_degrees = Vector3(82.0, 0.0, 0.0)
 		inst.visible = false
-		camera.add_child(inst)
+		var pai_mao := _obter_pai_ferramentas()
+		if pai_mao != null:
+			pai_mao.add_child(inst)
 		_armadilha_mao = inst
 		_aplicar_materiais_balde_dread(_armadilha_mao)
 	return _armadilha_mao
@@ -1295,6 +1555,7 @@ func _tentar_rocar_plantacao() -> bool:
 		return false
 
 	_animar_golpe_foice()
+	animar_uso_ferramenta(true)
 	var cortados_total := 0
 	for plantacao in plantacoes:
 		if plantacao != null and plantacao.has_method("cortar_na_area"):
@@ -1314,7 +1575,7 @@ func _atualizar_rotacao_camera() -> void:
 	if camera == null:
 		return
 	var yaw := (PI + _rotacao_y_olhar_tras) if olhando_para_tras else 0.0
-	camera.rotation = Vector3(rotacao_x_camera, yaw, 0.0)
+	camera.rotation = Vector3(rotacao_x_camera, yaw, 0.0) + _shake_offset_rot
 
 
 func _process(delta: float) -> void:
@@ -1329,9 +1590,55 @@ func _process(delta: float) -> void:
 		if olhando_para_tras != pressionado:
 			_definir_olhar_para_tras(pressionado)
 
+	if ferramenta_sway != null:
+		var vel_horiz := Vector2(velocity.x, velocity.z).length()
+		var correndo := Input.is_action_pressed("run")
+		var ativo_sway := not controle_travado and not _deve_manter_cursor_livre() and not esta_olhando_janela() and not esta_escondido()
+		if ativo_sway:
+			ferramenta_sway.atualizar_movimento(delta, vel_horiz, is_on_floor(), correndo)
+		else:
+			ferramenta_sway.atualizar_movimento(delta, 0.0, true, false)
+
+	_processar_zoom_e_shake_camera(delta)
 	_processar_instabilidade_lanterna(delta)
 	_atualizar_particulas_lanterna()
 	_atualizar_reticula()
+
+
+func _processar_zoom_e_shake_camera(delta: float) -> void:
+	if camera == null:
+		return
+	if not esta_olhando_janela():
+		_zoom_interacao_atual = lerpf(_zoom_interacao_atual, _zoom_interacao_alvo, clampf(delta * 10.0, 0.0, 1.0))
+		if absf(_zoom_interacao_atual - _zoom_interacao_alvo) < 0.002 and is_zero_approx(_zoom_interacao_alvo):
+			_zoom_interacao_atual = 0.0
+		camera.fov = _fov_base_camera - (3.0 * _zoom_interacao_atual)
+
+	if _shake_restante > 0.0:
+		_shake_restante = maxf(0.0, _shake_restante - delta)
+		var fator := (_shake_restante / maxf(_shake_duracao, 0.01))
+		var amp_pos := _shake_intensidade * fator
+		var amp_rot := _shake_intensidade * 0.45 * fator
+		_shake_offset_pos = Vector3(
+			randf_range(-amp_pos, amp_pos),
+			randf_range(-amp_pos, amp_pos),
+			0.0
+		)
+		_shake_offset_rot = Vector3(
+			randf_range(-amp_rot, amp_rot),
+			randf_range(-amp_rot * 0.6, amp_rot * 0.6),
+			randf_range(-amp_rot, amp_rot)
+		)
+		if not esta_olhando_janela():
+			camera.transform.origin = posicao_original_camera + _bob_camera_offset + _shake_offset_pos
+			_atualizar_rotacao_camera()
+	elif not _shake_offset_pos.is_zero_approx() or not _shake_offset_rot.is_zero_approx():
+		_shake_offset_pos = Vector3.ZERO
+		_shake_offset_rot = Vector3.ZERO
+		_shake_intensidade = 0.0
+		if not esta_olhando_janela():
+			camera.transform.origin = posicao_original_camera + _bob_camera_offset
+			_atualizar_rotacao_camera()
 
 
 func _atualizar_reticula() -> void:
@@ -1469,16 +1776,19 @@ func _processar_balanco_camera(delta: float, input_dir: Vector2, esta_correndo: 
 		var bob_y := sin(tempo_balanco * 2.0) * amplitude_vertical
 		var bob_x := cos(tempo_balanco) * amplitude_horizontal
 
-		camera.transform.origin = posicao_original_camera + Vector3(bob_x, bob_y, 0)
+		_bob_camera_offset = Vector3(bob_x, bob_y, 0.0)
+		camera.transform.origin = posicao_original_camera + _bob_camera_offset + _shake_offset_pos
 		_camera_em_repouso = false
 	else:
 		tempo_balanco = 0.0
 		if not _camera_em_repouso:
-			if camera.transform.origin.distance_squared_to(posicao_original_camera) <= 0.000001:
-				camera.transform.origin = posicao_original_camera
+			if _bob_camera_offset.length_squared() <= 0.000001:
+				_bob_camera_offset = Vector3.ZERO
+				camera.transform.origin = posicao_original_camera + _shake_offset_pos
 				_camera_em_repouso = true
 			else:
-				camera.transform.origin = camera.transform.origin.lerp(posicao_original_camera, delta * 8.0)
+				_bob_camera_offset = _bob_camera_offset.lerp(Vector3.ZERO, delta * 8.0)
+				camera.transform.origin = posicao_original_camera + _bob_camera_offset + _shake_offset_pos
 
 
 func _pode_usar_debug_livre() -> bool:
