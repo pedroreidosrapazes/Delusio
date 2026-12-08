@@ -86,6 +86,10 @@ func _testar_bug1_portas_internas_manhas(gerente: GameManager, casa: CasaControl
 		_verificar(not sb_quarto.bloqueada and not sb_banheiro.bloqueada, "Portas internas devem iniciar destrancadas pela manhã no Dia 1.")
 		gerente.dia_atual = 2
 		gerente.iniciar_novo_dia()
+		var porta_entrada_d2 := gerente._obter_porta_principal() as PortaEntrada
+		_verificar(not gerente._aguardando_boletim_dia2 and not gerente.deve_bloquear_portas_intro(), "Dia 2 não deve bloquear portas nem exigir espera obrigatória do boletim matinal.")
+		_verificar(gerente._tarefas_liberadas, "Dia 2 deve iniciar com as tarefas já liberadas.")
+		_verificar(porta_entrada_d2 != null and not porta_entrada_d2.bloqueada and porta_entrada_d2.pode_interagir(), "Porta de entrada deve iniciar destrancada pela manhã no Dia 2.")
 		gerente.concluir_boletim_matinal_dia2(false)
 		_verificar(not sb_quarto.bloqueada and not sb_banheiro.bloqueada, "Portas internas devem permanecer destrancadas pela manhã no Dia 2.")
 		_verificar(sb_quarto.pode_interagir() and sb_banheiro.pode_interagir(), "Portas internas devem permitir interação com [E] no Dia 2.")
@@ -162,87 +166,90 @@ func _testar_climax_madrugada2_fim_demo(gerente: GameManager, player: Player, ca
 	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.ACORDOU_QUARTO, "Madrugada 2 deve iniciar em ACORDOU_QUARTO.")
 	_verificar(hud._fila_pensamentos.is_empty(), "Madrugada 2 deve limpar fila de pensamentos da Madrugada 1.")
 	_verificar(hud._texto_pensamento_atual == "", "Pensamento antigo da Madrugada 1 não pode vazar ao iniciar Madrugada 2.")
-	_verificar(ctrl_m2._monstro_pivot != null and not ctrl_m2._monstro_pivot.visible, "Monstro deve iniciar invisível dentro da casa.")
-	_verificar(ctrl_m2._monstro_pivot != null and ctrl_m2._monstro_pivot.process_mode == Node.PROCESS_MODE_DISABLED, "Monstro deve iniciar com PROCESS_MODE_DISABLED dentro da casa.")
-	_verificar(ctrl_m2._modelo_monstro_pivot != null and ctrl_m2._modelo_monstro_pivot.get_node_or_null("ModeloMonstroSolDia2") != null, "Monstro da Madrugada 2 deve usar ModeloMonstroSolDia2 (cabeça de sol).")
-	_verificar(absf(ctrl_m2.altura_monstro_normalizada - 2.45) < 0.1, "Altura normalizada do monstro deve ser ~2.45m (atual %.2f)." % ctrl_m2.altura_monstro_normalizada)
+	_verificar(ctrl_m2._monstro_pivot != null and ctrl_m2._monstro_pivot.visible, "Monstro deve iniciar em pé e visível lá fora no quintal.")
+	_verificar(ctrl_m2._monstro_pivot != null and ctrl_m2._monstro_pivot.process_mode == Node.PROCESS_MODE_INHERIT, "Monstro deve ficar parado em pé com animação ociosa ativa no quintal.")
+	_verificar(ctrl_m2._modelo_monstro_pivot != null and ctrl_m2._modelo_monstro_pivot.get_node_or_null("ModeloMonstroSolDia2") != null, "Monstro da Madrugada 2 deve usar ModeloMonstroSolDia2.")
+	_verificar(absf(ctrl_m2.altura_monstro_normalizada - 4.8) < 0.1, "Altura normalizada do monstro deve ser ~4.8m (atual %.2f)." % ctrl_m2.altura_monstro_normalizada)
 	if ctrl_m2._animador_monstro != null:
-		for anim_req in [&"Idle_Twitch", &"Walk", &"Jumpscare"]:
-			_verificar(ctrl_m2._animador_monstro.has_animation(anim_req), "Animação obrigatória ausente no monstro cabeça de sol: %s" % str(anim_req))
+		_verificar(ctrl_m2._animador_monstro.current_animation in [&"Idle_Twitch", &"Idle", &"Twitch_Stare", &"Idle_Uncanny"], "Monstro parado no quintal deve tocar animação ociosa/encarando.")
+	var porta_entrada := ctrl_m2._obter_porta_principal() as PortaEntrada
+	_verificar(porta_entrada != null and not porta_entrada.bloqueada, "Porta de entrada deve iniciar destrancada na Madrugada 2.")
+	_verificar(casa.visible and casa.process_mode == Node.PROCESS_MODE_INHERIT, "Casa deve permanecer intacta e visível na Madrugada 2.")
 	if hud.label_tarefas != null:
 		_verificar(not hud.label_tarefas.visible and hud.label_tarefas.text == "", "HUD deve ocultar LabelTarefas durante toda a Madrugada 2.")
 	_verificar(hud.obter_texto_alerta_urgente_madrugada() == "", "Não deve exibir banner vermelho de alerta na Madrugada 2.")
-	_verificar(ctrl_m2._luz_brasa_entrada != null and ctrl_m2._luz_brasa_entrada.visible, "Luz fraca de brasa perto da entrada deve guiar o retorno na neblina.")
 
 	ctrl_m2.tempo_na_etapa = 1.5
 	ctrl_m2._processar_acordou_quarto(0.016)
 	_verificar(hud._texto_pensamento_atual == "A armadilha disparou lá fora...", "Pensamento ao acordar na Madrugada 2 deve ser 'A armadilha disparou lá fora...'.")
 
-	# Etapa 2: sair no quintal -> AVISTOU_MONSTRO_QUINTAL
+	# Tentar dormir antes de ver o monstro não pode encerrar
+	var cama_no := casa.find_child("cama", true, false)
+	var cama_filhos := cama_no.find_children("*", "Interactable", true, false) if cama_no != null else []
+	var cama_comp := cama_filhos[0] as Interactable if not cama_filhos.is_empty() else null
+	if cama_comp != null:
+		cama_comp._executar_interacao(player)
+		_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.ACORDOU_QUARTO, "Cama não deve liberar sono antes de olhar para o monstro lá fora.")
+
+	# Etapa 2: sair no quintal -> OLHOU_MONSTRO
+	if porta_entrada != null:
+		porta_entrada.definir_aberta_instantaneo(true)
 	player.global_position = Vector3(28.0, 0.62, 13.0)
 	ctrl_m2._processar_acordou_quarto(0.016)
-	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.AVISTOU_MONSTRO_QUINTAL, "Sair no quintal deve avançar para AVISTOU_MONSTRO_QUINTAL.")
-	_verificar(ctrl_m2._monstro_pivot.visible and ctrl_m2._monstro_pivot.process_mode == Node.PROCESS_MODE_INHERIT, "Ao sair no quintal, monstro deve ficar visível e ativo.")
-	if ctrl_m2._animador_monstro != null:
-		_verificar(ctrl_m2._animador_monstro.current_animation == &"Idle_Twitch", "No quintal, monstro cabeça de sol deve tocar Idle_Twitch.")
+	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.OLHOU_MONSTRO, "Sair no quintal deve avançar para OLHOU_MONSTRO.")
 
-	# Olhar diretamente para o monstro por >= 0.45s -> pensamento sutil e avanço
-	var dir_m := (ctrl_m2._monstro_pivot.global_position - player.global_position)
+	# Olhar diretamente para o monstro por >= 0.6s -> mensagem discreta no canto da tela
+	var pos_monstro_inicial := ctrl_m2._monstro_pivot.global_position
+	var dir_m := (pos_monstro_inicial - player.global_position)
 	dir_m.y = 0.0
 	player.rotation.y = atan2(-dir_m.x, -dir_m.z)
 	player.rotacao_x_camera = 0.0
 	if player.camera != null:
 		player.camera.rotation = Vector3.ZERO
-	ctrl_m2._processar_avistou_monstro_quintal(0.55)
-	_verificar(ctrl_m2.viu_monstro, "Olhar para o monstro no quintal deve ativar viu_monstro.")
-	_verificar(hud._texto_pensamento_atual == "Preciso entrar... trancar a porta!", "Pensamento ao avistar monstro deve ser 'Preciso entrar... trancar a porta!'.")
+	ctrl_m2._processar_olhou_monstro(0.65)
+	_verificar(ctrl_m2.viu_monstro and ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.VOLTAR_E_DORMIR, "Olhar para o monstro por >= 0.6s deve ativar viu_monstro e VOLTAR_E_DORMIR.")
+	_verificar(hud.obter_texto_mensagem_canto_madrugada() == "vá dormir", "Mensagem discreta no canto da tela deve ser 'vá dormir'.")
+	var lbl_canto := hud.get_node_or_null("LabelMensagemCantoMadrugada") as Label
+	_verificar(lbl_canto != null and is_zero_approx(lbl_canto.anchor_left) and is_zero_approx(lbl_canto.anchor_top) and lbl_canto.offset_left >= 0.0 and lbl_canto.offset_top >= 0.0, "Mensagem 'vá dormir' deve ficar posicionada no canto superior esquerdo da tela.")
+	_verificar(ctrl_m2._audio_zumbido_analog != null and ctrl_m2._audio_zumbido_analog.stream != null, "Áudio sutil de estática/zumbido deve estar configurado.")
+	_verificar(ctrl_m2._monstro_pivot.global_position.distance_to(pos_monstro_inicial) < 0.05, "Monstro NÃO pode perseguir nem sair do lugar; deve ficar parado observando.")
+	_verificar(ctrl_m2._barreira_aproximacao != null and ctrl_m2._barreira_shape != null and not ctrl_m2._barreira_shape.disabled, "Barreira física de aproximação do monstro deve estar ativa.")
 
-	# Etapa 3: voltar para dentro da casa -> ARROMBANDO_ENTRADA (porta quarto entreaberta + guia esconderijo)
-	player.global_position = Vector3(28.5, 0.62, 8.2)
-	ctrl_m2._processar_avistou_monstro_quintal(0.016)
-	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.ARROMBANDO_ENTRADA, "Voltar para casa deve iniciar ARROMBANDO_ENTRADA.")
-	_verificar(ctrl_m2._luz_fresta_esconderijo != null and ctrl_m2._luz_fresta_esconderijo.visible, "Feixe sutil de luz fria no esconderijo do quarto deve ficar ativo.")
-	var porta_quarto := ctrl_m2._obter_porta_quarto()
-	if porta_quarto != null:
-		_verificar(bool(porta_quarto.get("esta_aberta")), "Porta do quarto deve ficar entreaberta para guiar até o esconderijo.")
-	ctrl_m2.tempo_na_etapa = 0.65
-	ctrl_m2._processar_arrombando_entrada(0.016)
-	_verificar(hud._texto_pensamento_atual == "Não dá para segurar a porta... preciso me esconder!", "Pensamento no arrombamento deve ser 'Não dá para segurar a porta... preciso me esconder!'.")
+	# Tentar se aproximar do monstro deve manter o jogador afastado >= DISTANCIA_MINIMA_JOGADOR_MONSTRO_M
+	player.global_position = Vector3(pos_monstro_inicial.x, 0.62, pos_monstro_inicial.z - 2.0)
+	ctrl_m2._processar_voltar_e_dormir(0.016)
+	var dist_apos_bloqueio := Vector2(player.global_position.x - pos_monstro_inicial.x, player.global_position.z - pos_monstro_inicial.z).length()
+	_verificar(dist_apos_bloqueio >= ControladorMadrugadaDia2.DISTANCIA_MINIMA_JOGADOR_MONSTRO_M - 0.05, "Jogador não pode se aproximar do monstro (distância %.2f < %.2f)." % [dist_apos_bloqueio, ControladorMadrugadaDia2.DISTANCIA_MINIMA_JOGADOR_MONSTRO_M])
 
-	# Etapa 4: porta arrombada -> BUSCA_NO_QUARTO (zero texto na tela + esconderijo reduz FOV e apaga lanterna)
-	ctrl_m2.tempo_na_etapa = 3.1
-	ctrl_m2._processar_arrombando_entrada(0.016)
-	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.BUSCA_NO_QUARTO, "Após arrombamento, deve iniciar BUSCA_NO_QUARTO.")
-	_verificar(hud._texto_pensamento_atual == "", "Durante a busca no quarto não deve haver texto na tela.")
-	_verificar(hud.obter_texto_alerta_urgente_madrugada() == "", "Não deve exibir alerta vermelho na busca do quarto.")
-	if hud.label_tarefas != null:
-		_verificar(not hud.label_tarefas.visible, "LabelTarefas deve permanecer oculta na busca no quarto.")
+	# Etapa 3: voltar para dentro com porta ainda aberta -> cama bloqueia e avisa
+	player.global_position = Vector3(23.5, 0.62, 3.2)
+	ctrl_m2._processar_voltar_e_dormir(0.016)
+	_verificar(hud.obter_texto_mensagem_canto_madrugada() == "vá dormir", "Mensagem 'vá dormir' deve permanecer no canto da tela ao recuar para casa.")
+	_verificar(ctrl_m2._monstro_pivot.visible and ctrl_m2._monstro_pivot.global_position.distance_to(pos_monstro_inicial) < 0.05, "Monstro não pode teleportar para dentro de casa.")
+	if cama_comp != null:
+		cama_comp._executar_interacao(player)
+		_verificar(hud._texto_pensamento_atual == "A porta ainda está aberta... preciso fechá-la antes de deitar.", "Tentar dormir com porta aberta deve exibir o aviso esperado.")
+		_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.VOLTAR_E_DORMIR, "Cama não deve encerrar enquanto a porta estiver aberta.")
 
-	player.global_position = Vector3(25.32, 0.62, 4.05)
-	for _i in range(6):
-		ctrl_m2._processar_busca_no_quarto(0.25)
-	_verificar(ctrl_m2.jogador_escondido, "Entrar na ZonaEsconderijoMadrugada deve marcar jogador_escondido.")
-	_verificar(ctrl_m2.rangido_esconderijo_tocado, "Passar perto do esconderijo deve tocar som espacial sutil.")
-	_verificar(not player.esta_com_lanterna_acesa(), "Ao entrar no esconderijo, lanterna deve apagar suavemente.")
-	_verificar(ctrl_m2._fov_esconderijo_atual < 68.0 and player._fov_externo_override < 68.0, "FOV no esconderijo deve reduzir gradualmente de 75 em direção a 64.")
-	_verificar(ctrl_m2._audio_respiracao_contida != null and ctrl_m2._audio_respiracao_contida.stream != null, "AudioStreamPlayer de respiração contida deve estar configurado.")
+	# Fechar porta de entrada -> oculta monstro e libera dormir na cama
+	if porta_entrada != null:
+		porta_entrada.esta_aberta = false
+		ctrl_m2.notificar_porta_fechada_madrugada(porta_entrada)
+	_verificar(ctrl_m2.porta_fechada_pos_encontro, "Fechar porta após o encontro deve marcar porta_fechada_pos_encontro.")
+	_verificar(not ctrl_m2._monstro_pivot.visible, "Após fechar a porta, o monstro do quintal deve ficar oculto.")
 
-	# Avança inspeção silenciosa do monstro até CAPTURA_FIM_DEMO
-	ctrl_m2._monstro_pivot.global_position = ControladorMadrugadaDia2.POS_QUARTO_INSPECAO
-	ctrl_m2._indice_waypoint = ctrl_m2._waypoints_busca.size()
-	ctrl_m2._subetapa_busca = 1
-	ctrl_m2._timer_inspecao_busca = 0.90
-	ctrl_m2._processar_busca_no_quarto(0.016)
-	_verificar(ctrl_m2._subetapa_busca == 2, "Ao chegar no quarto, monstro deve iniciar giro lento para o esconderijo.")
-	ctrl_m2._timer_inspecao_busca = 1.0
-	ctrl_m2._processar_busca_no_quarto(0.016)
-	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.CAPTURA_FIM_DEMO, "Inspeção final no quarto deve disparar CAPTURA_FIM_DEMO.")
-	if ctrl_m2._animador_monstro != null:
-		_verificar(ctrl_m2._animador_monstro.current_animation == &"Jumpscare" and is_equal_approx(ctrl_m2._animador_monstro.speed_scale, 1.0), "Captura deve tocar Jumpscare com speed_scale = 1.0.")
+	# Etapa 4: dormir na cama -> limpa mensagem, fade para preto + 2s relógio/respiração -> Fim da Demo
+	if cama_comp != null:
+		cama_comp._executar_interacao(player)
+	else:
+		ctrl_m2.tentar_dormir_pela_cama()
+	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.ENCERRANDO_SONO, "Dormir com porta fechada deve iniciar ENCERRANDO_SONO.")
+	_verificar(not hud.esta_mensagem_canto_madrugada_ativa(), "Ao dormir na cama, mensagem 'vá dormir' deve sumir da tela.")
+	_verificar(ctrl_m2._audio_sono_relogio != null and ctrl_m2._audio_sono_relogio.stream != null, "Áudio de respiração/relógio tic-tac deve estar configurado.")
 
-	ctrl_m2._processar_captura_fim_demo(0.9)
-	_verificar(ctrl_m2._overlay_preto != null and ctrl_m2._overlay_preto.visible and ctrl_m2._overlay_preto.color.a >= 0.99, "Após 0.85s de lunge, deve cortar para tela preta opaca.")
-	ctrl_m2._processar_captura_fim_demo(2.1)
+	ctrl_m2._processar_encerramento_sono(1.05)
+	_verificar(ctrl_m2._overlay_preto != null and ctrl_m2._overlay_preto.visible and ctrl_m2._overlay_preto.color.a >= 0.99, "Após fade do sono, tela preta opaca deve ficar visível.")
+	ctrl_m2._processar_encerramento_sono(2.05)
 
 	var layer_fim := root.get_node_or_null("TelaFimDemoLayer") as CanvasLayer
 	_verificar(layer_fim != null, "TelaFimDemoLayer deve ser exibida após 2.0s de tela preta.")

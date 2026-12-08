@@ -936,7 +936,7 @@ func iniciar_novo_dia() -> void:
 			debug_interacao_livre = true
 
 	_aguardando_boletim_dia2 = (
-		(dia_atual == 2 or dia_atual == 3)
+		dia_atual == 3
 		and not esta_em_sandbox_debug()
 		and DisplayServer.get_name() != "headless"
 	)
@@ -974,7 +974,7 @@ func iniciar_novo_dia() -> void:
 	if DisplayServer.get_name() != "headless":
 		var msg_acordar := "Mais um dia silencioso... Melhor ouvir o rádio e começar o trabalho."
 		if dia_atual == 2:
-			msg_acordar = "Dormi mal... Preciso ouvir o rádio e preparar a fazenda antes que escureça."
+			msg_acordar = "Dormi mal... Preciso preparar a fazenda antes que escureça."
 		elif dia_atual == 3:
 			msg_acordar = "Eu... estou na cama? Eu juro que ele estava dentro da sala... Foi só outro pesadelo? Minha perna está latejando..."
 		var tem_hud_ou_modal := get_tree() != null and (
@@ -1712,7 +1712,12 @@ func iniciar_evento_madrugada(mover_para_cama: bool = true) -> void:
 
 
 func ao_fechar_porta_madrugada() -> void:
-	if not evento_madrugada_ativo or evento_madrugada_dia2_ativo:
+	if evento_madrugada_dia2_ativo:
+		if controlador_madrugada_dia2 != null and controlador_madrugada_dia2.has_method("notificar_porta_fechada_madrugada"):
+			controlador_madrugada_dia2.notificar_porta_fechada_madrugada(_obter_porta_principal())
+		atualizar_hud()
+		return
+	if not evento_madrugada_ativo:
 		return
 	if not _existem_portas_abertas():
 		_etapa_narrativa_madrugada = 3
@@ -2082,7 +2087,10 @@ func tentar_dormir(_ignorar_vigilia: bool = false) -> void:
 	if jogo_encerrado or em_pesadelo or _transicao_fim_dia_em_andamento:
 		return
 	if evento_madrugada_dia2_ativo:
-		mostrar_pensamento("Não consigo voltar a dormir com essa coisa rondando lá fora!", 3.2)
+		if controlador_madrugada_dia2 != null and controlador_madrugada_dia2.has_method("tentar_dormir_pela_cama"):
+			controlador_madrugada_dia2.tentar_dormir_pela_cama()
+		else:
+			mostrar_pensamento("Não dá para voltar a dormir agora... preciso ver o que aconteceu lá fora!", 3.2)
 		return
 	var livre_debug := esta_interacao_livre_debug()
 	if livre_debug or evento_madrugada_ativo or tarefas_concluidas >= tarefas_totais:

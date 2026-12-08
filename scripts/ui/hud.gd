@@ -73,6 +73,8 @@ var _aguardando_banner_noite: bool = false
 var _painel_alerta_urgente: PanelContainer = null
 var _label_alerta_urgente: Label = null
 var _tween_alerta_urgente: Tween = null
+var _label_mensagem_canto_madrugada: Label = null
+var _tween_mensagem_canto_madrugada: Tween = null
 var _overlay_esconderijo_madrugada: ColorRect = null
 var _tween_vinheta_madrugada: Tween = null
 var _flash_estatica_madrugada: ColorRect = null
@@ -876,6 +878,7 @@ func limpar_fila_pensamentos() -> void:
 func limpar_pensamentos_madrugada() -> void:
 	limpar_fila_pensamentos()
 	definir_alerta_urgente_madrugada("", false)
+	definir_mensagem_canto_madrugada("", false)
 	if _legenda_radio != null and _legenda_radio.has_method("ocultar_legenda_imediato"):
 		_legenda_radio.ocultar_legenda_imediato()
 
@@ -2035,12 +2038,71 @@ func disparar_flash_estatica_madrugada(duracao: float = 0.28) -> void:
 			_flash_estatica_madrugada.visible = false)
 
 
+func definir_mensagem_canto_madrugada(texto: String, ativo: bool) -> void:
+	if _tween_mensagem_canto_madrugada != null and _tween_mensagem_canto_madrugada.is_valid():
+		_tween_mensagem_canto_madrugada.kill()
+		_tween_mensagem_canto_madrugada = null
+
+	if not ativo or texto.is_empty():
+		if _label_mensagem_canto_madrugada != null:
+			_label_mensagem_canto_madrugada.text = ""
+			_label_mensagem_canto_madrugada.visible = false
+			_label_mensagem_canto_madrugada.modulate.a = 0.0
+		return
+
+	_garantir_mensagem_canto_madrugada()
+	if _label_mensagem_canto_madrugada == null:
+		return
+
+	_label_mensagem_canto_madrugada.text = texto
+	_label_mensagem_canto_madrugada.visible = true
+	if DisplayServer.get_name() == "headless":
+		_label_mensagem_canto_madrugada.modulate.a = 1.0
+	else:
+		_label_mensagem_canto_madrugada.modulate.a = 0.0
+		_tween_mensagem_canto_madrugada = create_tween()
+		_tween_mensagem_canto_madrugada.tween_property(_label_mensagem_canto_madrugada, "modulate:a", 1.0, 0.9).set_trans(Tween.TRANS_SINE)
+
+
+func esta_mensagem_canto_madrugada_ativa() -> bool:
+	return _label_mensagem_canto_madrugada != null and _label_mensagem_canto_madrugada.visible and not _label_mensagem_canto_madrugada.text.is_empty()
+
+
+func obter_texto_mensagem_canto_madrugada() -> String:
+	return _label_mensagem_canto_madrugada.text if esta_mensagem_canto_madrugada_ativa() else ""
+
+
+func _garantir_mensagem_canto_madrugada() -> void:
+	if _label_mensagem_canto_madrugada != null:
+		return
+
+	_label_mensagem_canto_madrugada = Label.new()
+	_label_mensagem_canto_madrugada.name = "LabelMensagemCantoMadrugada"
+	_label_mensagem_canto_madrugada.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_label_mensagem_canto_madrugada.offset_left = 34.0
+	_label_mensagem_canto_madrugada.offset_top = 34.0
+	_label_mensagem_canto_madrugada.offset_right = 400.0
+	_label_mensagem_canto_madrugada.offset_bottom = 70.0
+	_label_mensagem_canto_madrugada.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_label_mensagem_canto_madrugada.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_label_mensagem_canto_madrugada.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label_mensagem_canto_madrugada.add_theme_font_size_override("font_size", 18)
+	_label_mensagem_canto_madrugada.add_theme_color_override("font_color", Color(0.86, 0.86, 0.82, 0.92))
+	_label_mensagem_canto_madrugada.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.78))
+	_label_mensagem_canto_madrugada.add_theme_constant_override("shadow_offset_x", 1)
+	_label_mensagem_canto_madrugada.add_theme_constant_override("shadow_offset_y", 1)
+	_label_mensagem_canto_madrugada.visible = false
+	_label_mensagem_canto_madrugada.modulate.a = 0.0
+	add_child(_label_mensagem_canto_madrugada)
+
+
 func limpar_efeitos_para_fim_demo() -> void:
 	cancelar_timing()
 	cancelar_segurar()
 	_aguardando_banner_noite = false
 	_token_status_temp += 1
 	definir_alerta_urgente_madrugada("", false)
+	definir_mensagem_canto_madrugada("", false)
 	definir_vinheta_esconderijo_madrugada(false)
 	if _tween_vinheta_madrugada != null and _tween_vinheta_madrugada.is_valid():
 		_tween_vinheta_madrugada.kill()

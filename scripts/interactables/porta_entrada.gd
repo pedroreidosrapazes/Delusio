@@ -270,6 +270,10 @@ func fechar_porta() -> void:
 		return
 	esta_aberta = false
 	porta_fechada.emit(self)
+	if get_tree() != null:
+		var ctrl_m2 := get_tree().get_first_node_in_group("controlador_madrugada_dia2")
+		if ctrl_m2 != null and ctrl_m2.has_method("notificar_porta_fechada_madrugada"):
+			ctrl_m2.notificar_porta_fechada_madrugada(self)
 	if GameManager.instance != null:
 		if GameManager.instance.has_method("ao_fechar_porta_madrugada"):
 			GameManager.instance.ao_fechar_porta_madrugada()
