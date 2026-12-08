@@ -127,8 +127,6 @@ func _ready() -> void:
 			GameManager.instance.tempo_dia_atualizado.connect(_on_tempo_dia_atualizado)
 		if GameManager.instance.has_signal("vigilia_progresso_atualizado"):
 			GameManager.instance.vigilia_progresso_atualizado.connect(_on_vigilia_progresso_atualizado)
-		if GameManager.instance.has_signal("protecao_captura_alterada"):
-			GameManager.instance.protecao_captura_alterada.connect(func(_ativa: bool): _atualizar_indicador_lanterna())
 		if GameManager.instance.has_signal("noite_sobrevivida"):
 			GameManager.instance.noite_sobrevivida.connect(_ao_noite_sobrevivida)
 		if GameManager.instance.has_signal("game_over_disparado"):
@@ -725,8 +723,6 @@ func _atualizar_indicador_lanterna() -> void:
 		partes.append("%s Sair da Janela" % key_interact)
 	elif player.esta_escondido():
 		partes.append("%s Sair do Esconderijo" % key_interact)
-	if GameManager.instance != null and GameManager.instance.has_method("possui_protecao_captura_ativa") and GameManager.instance.possui_protecao_captura_ativa():
-		partes.append("Pílula: 2ª Chance")
 	if partes.is_empty():
 		if _ultimo_texto_indicador_lanterna != "":
 			_ultimo_texto_indicador_lanterna = ""

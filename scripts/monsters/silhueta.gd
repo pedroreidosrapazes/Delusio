@@ -322,11 +322,7 @@ func _obter_mult_velocidade_endless() -> float:
 
 
 func _obter_mult_atracao_lanterna() -> float:
-	var mult := 1.0
-	var gerente := GameManager.instance
-	if gerente != null and ("gerenciador_medicamentos" in gerente) and gerente.gerenciador_medicamentos != null:
-		mult += float(gerente.gerenciador_medicamentos.obter_modificador("mult_atracao_lanterna", 0.0))
-	return maxf(0.25, mult)
+	return 1.0
 
 
 func receber_estimulo_sonoro(pos: Vector3, raio: float) -> void:

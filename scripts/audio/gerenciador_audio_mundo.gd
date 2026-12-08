@@ -142,8 +142,6 @@ func _conectar_sistemas() -> void:
 			gerente.horario_alterado.connect(_ao_mudar_horario)
 		if not gerente.noite_iniciada.is_connected(_ao_iniciar_noite):
 			gerente.noite_iniciada.connect(_ao_iniciar_noite)
-		if gerente.has_signal("segunda_chance_consumida") and not gerente.segunda_chance_consumida.is_connected(_ao_segunda_chance):
-			gerente.segunda_chance_consumida.connect(_ao_segunda_chance)
 		if gerente.has_signal("noite_sobrevivida") and not gerente.noite_sobrevivida.is_connected(_ao_noite_sobrevivida):
 			gerente.noite_sobrevivida.connect(_ao_noite_sobrevivida)
 		if gerente.has_signal("game_over_disparado") and not gerente.game_over_disparado.is_connected(_ao_game_over):
@@ -201,13 +199,6 @@ func _ao_queda_fusivel_iniciada(_duracao: float) -> void:
 func _ao_queda_fusivel_encerrada() -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
-	avaliar_estado_musical(true)
-
-
-func _ao_segunda_chance(_monstro: Node3D) -> void:
-	if not is_inside_tree() or is_queued_for_deletion():
-		return
-	BancoAudioDelusio.tocar_2d(self, &"segunda_chance_salvo", -2.0, 0.02)
 	avaliar_estado_musical(true)
 
 

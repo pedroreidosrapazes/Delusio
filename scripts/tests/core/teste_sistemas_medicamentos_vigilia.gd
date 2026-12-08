@@ -47,7 +47,7 @@ func _executar() -> void:
 
 	_teste_1_catalogo_medicamentos_sem_numeros()
 	_teste_2_sorteio_vidros_e_escolhas()
-	_teste_3_sistema_high_roller_e_traits()
+	_teste_3_tolerancia_quimica_e_efeitos_reais(gerente, player, mundo, hud)
 	await _teste_4_menu_3d_e_blur_filtro(hud)
 	_teste_5_lanterna_noite_tarefas_e_silhueta(gerente, player, tarefa, silhueta)
 	_teste_6_esconderijo_e_comprometimento(mundo, player)
@@ -68,17 +68,17 @@ func _executar() -> void:
 
 
 func _teste_1_catalogo_medicamentos_sem_numeros() -> void:
-	print("--- [1] Teste do Catálogo dos 12 Medicamentos (Sem Números nos Efeitos) ---")
+	print("--- [1] Teste do Catálogo Enxuto (3 Famílias, 6 Pílulas, Sem Números nos Efeitos) ---")
 	var gerente_med := GerenciadorMedicamentos.new()
 	var catalogo := gerente_med.obter_catalogo()
+	var familias := gerente_med.obter_familias()
 
-	_verificar(catalogo.size() == 13, "O catálogo deve conter exatamente 13 variações de medicamentos (atual: %d)." % catalogo.size())
+	_verificar(familias.size() == 3, "O catálogo deve conter exatamente 3 famílias (atual: %d)." % familias.size())
+	_verificar(catalogo.size() == 6, "O catálogo deve conter exatamente 6 pílulas (atual: %d)." % catalogo.size())
+	_verificar(not catalogo.has(&"med_3_redondo") and not catalogo.has(&"med_4_oval"), "Pílulas removidas (2ª chance e rara) não devem existir.")
 
 	var loot_padrao := gerente_med.obter_loot_table_padrao()
-	var loot_rara := gerente_med.obter_loot_table_rara()
-	_verificar(loot_padrao.size() == 12, "A loot table padrão deve conter 12 medicamentos (atual: %d)." % loot_padrao.size())
-	_verificar(loot_rara.size() == 1, "A loot table rara deve conter 1 medicamento (atual: %d)." % loot_rara.size())
-	_verificar(loot_rara.has(&"med_4_oval"), "O medicamento raro deve ser 'med_4_oval'.")
+	_verificar(loot_padrao.size() == 6, "A loot table padrão deve conter 6 medicamentos (atual: %d)." % loot_padrao.size())
 
 	var regex_digitos := RegEx.new()
 	regex_digitos.compile("[0-9%]")
@@ -87,26 +87,28 @@ func _teste_1_catalogo_medicamentos_sem_numeros() -> void:
 		var dados: Dictionary = catalogo[id]
 		var buff: String = dados.get("buff", "")
 		var debuff: String = dados.get("debuff", "")
+		var mods_b: Dictionary = dados.get("mods_buff", {})
+		var mods_d: Dictionary = dados.get("mods_debuff", {})
 
-		# Valida que não contém dígitos numéricos nem símbolo de porcentagem
+		_verificar(not mods_b.has("mult_tempo_dia") and not mods_d.has("mult_tempo_dia"), "Nenhuma pílula deve alterar a duração do dia ('%s')." % id)
+		_verificar(not mods_b.has("segunda_chance_captura") and not mods_d.has("segunda_chance_captura"), "Nenhuma pílula deve dar segunda chance ('%s')." % id)
+
 		var match_buff := regex_digitos.search(buff)
 		var match_debuff := regex_digitos.search(debuff)
 		_verificar(match_buff == null, "O buff de '%s' contém números ou porcentagem: '%s'" % [id, buff])
 		_verificar(match_debuff == null, "O debuff de '%s' contém números ou porcentagem: '%s'" % [id, debuff])
 
-		# Valida presença de +, ++ ou +++ e -, -- ou ---
 		_verificar(buff.contains("+"), "O buff de '%s' deve conter indicador '+': '%s'" % [id, buff])
 		_verificar(debuff.contains("-"), "O debuff de '%s' deve conter indicador '-': '%s'" % [id, debuff])
 
-		# Valida propriedades físicas
 		_verificar(float(dados.get("massa", 0.0)) > 0.0, "Massa inválida para '%s'." % id)
 		_verificar(float(dados.get("atrito", 0.0)) > 0.0, "Atrito inválido para '%s'." % id)
 
-	print("OK: Catálogo de 12 medicamentos e formatação de efeitos sem números validada com sucesso.")
+	print("OK: Catálogo de 3 famílias e 6 pílulas validado com sucesso.")
 
 
 func _teste_2_sorteio_vidros_e_escolhas() -> void:
-	print("\n--- [2] Teste de Sorteio Matinal e Escolhas dos Vidros de Petri ---")
+	print("\n--- [2] Teste de Sorteio Matinal (Esquerda vs. Direita) ---")
 	var gerente_med := GerenciadorMedicamentos.new()
 	var vidros := gerente_med.sortear_vidros_manha()
 
@@ -115,54 +117,91 @@ func _teste_2_sorteio_vidros_e_escolhas() -> void:
 	var dir: Array = vidros.get("direita", [])
 	_verificar(esq.size() == 2, "Vidro esquerdo deve conter 2 pílulas (atual: %d)." % esq.size())
 	_verificar(dir.size() == 2, "Vidro direito deve conter 2 pílulas (atual: %d)." % dir.size())
+	_verificar(vidros.get("familia_esquerda", &"") != vidros.get("familia_direita", &""), "Esquerda e direita devem oferecer famílias distintas.")
 
 	# Teste Escolha 0 (Esquerda)
 	var res_esq := gerente_med.aplicar_escolha(0, vidros)
-	_verificar(res_esq["pilulas"] == esq, "Escolha 0 deve aplicar as 2 pílulas da esquerda.")
+	_verificar(res_esq["pilulas"].size() == 2 and res_esq["tolerancia"] == 0, "Escolha 0 no Dia 1 deve aplicar 2 pílulas sem tolerância.")
 
-	# Teste Escolha 1 (Direita)
-	var res_dir := gerente_med.aplicar_escolha(1, vidros)
-	_verificar(res_dir["pilulas"] == dir, "Escolha 1 deve aplicar as 2 pílulas da direita.")
+	# No Dia 2, o sorteio deve garantir que a família anterior reapareça em um dos vidros
+	var vidros_dia2 := gerente_med.sortear_vidros_manha()
+	var fam_ant := gerente_med.ultima_familia_consumida
+	_verificar(vidros_dia2.get("familia_esquerda", &"") == fam_ant or vidros_dia2.get("familia_direita", &"") == fam_ant, "Sorteio do Dia 2 deve incluir a família consumida no Dia 1 para gerar o dilema de tolerância.")
 
-	# Teste Escolha 2 (Ambos os Vidros)
-	var res_ambos := gerente_med.aplicar_escolha(2, vidros)
-	_verificar(res_ambos["pilulas"].size() == 4, "Escolha 2 (ambos) deve aplicar 4 pílulas.")
+	# Mesmo se passar opção != 0/1, nunca deve aplicar 4 pílulas (Ambos removido)
+	var res_fallback := gerente_med.aplicar_escolha(2, vidros)
+	_verificar(res_fallback["pilulas"].size() == 2, "Não deve existir opção 'Ambos'; deve aplicar apenas 2 pílulas.")
 
-	print("OK: Sorteio matinal e escolhas dos vidros verificadas.")
+	print("OK: Sorteio matinal e escolhas Esquerda vs. Direita verificadas.")
 
 
-func _teste_3_sistema_high_roller_e_traits() -> void:
-	print("\n--- [3] Teste do Sistema High-Roller e Traits Darkest Dungeon ---")
-	var gerente_med := GerenciadorMedicamentos.new()
-	gerente_med.streak_high_roller = 0
+func _teste_3_tolerancia_quimica_e_efeitos_reais(gerente: GameManager, player: Player, mundo: Node3D, hud: HUD) -> void:
+	print("\n--- [3] Teste da Tolerância Química (Dia 1 -> Dia 2 -> Endless) e Efeitos Reais ---")
+	var g_med := gerente.gerenciador_medicamentos
+	g_med.resetar_historico_tolerancia()
 
-	# Escolha de ambos os vidros eleva a streak e desbloqueia trait
-	var res_hr := gerente_med.aplicar_escolha(2)
-	_verificar(gerente_med.streak_high_roller == 1, "Streak High-Roller deve incrementar após tomar ambos os vidros.")
-	_verificar(gerente_med.traits_ativos.size() > 0, "Deve desbloquear um trait ao tomar ambos os vidros.")
+	var vidros_est_vs_sed := {
+		"esquerda": [&"med_1_pilula", &"med_1_oval"],
+		"direita": [&"med_2_pilula", &"med_2_oval"],
+		"familia_esquerda": &"estimulante",
+		"familia_direita": &"sedativo"
+	}
 
-	# Verificação da chance de drop da loot table rara calculada isoladamente
-	gerente_med.traits_ativos.clear()
-	var chance_base := 0.02 + 1.0 * 0.03 # streak = 1 -> 0.05
-	_verificar(is_equal_approx(gerente_med.calcular_chance_rara(), chance_base), "Chance rara incorreta para streak 1 (esperado %f, atual %f)." % [chance_base, gerente_med.calcular_chance_rara()])
+	# Dia 1: Estimulante a 100%
+	var r1 := g_med.aplicar_escolha(0, vidros_est_vs_sed)
+	_verificar(r1["tolerancia"] == 0 and is_equal_approx(float(r1["fator_buff"]), 1.0) and is_equal_approx(float(r1["fator_debuff"]), 1.0), "Dia 1 deve aplicar buffs 100% e debuffs 100%.")
+	_verificar(is_equal_approx(g_med.obter_modificador("mult_vel_movimento", 0.0), 0.18), "Estimulante Dia 1 deve dar +0.18 de velocidade.")
+	_verificar(is_equal_approx(g_med.obter_modificador("offset_fov", 0.0), 10.0), "Estimulante Dia 1 deve dar +10 de FOV.")
+	_verificar(is_equal_approx(g_med.obter_modificador("ruido_movimento", 0.0), 0.35), "Estimulante Dia 1 deve dar +0.35 de ruído.")
 
-	# Trait Sorte do Abismo eleva chance em +0.06
-	gerente_med.adicionar_trait(&"sorte_do_abismo")
-	_verificar(is_equal_approx(gerente_med.calcular_chance_rara(), chance_base + 0.06), "Trait Sorte do Abismo não elevou chance rara em +0.06.")
+	# Simula virada para Dia 2 (limpar_efeitos_diarios preserva histórico de tolerância)
+	g_med.limpar_efeitos_diarios()
+	_verificar(g_med.obter_nivel_tolerancia_se_escolher(&"estimulante") == 1, "Repetir Estimulante no Dia 2 deve indicar Tolerância Nível 1.")
+	_verificar(g_med.obter_nivel_tolerancia_se_escolher(&"sedativo") == 0, "Trocar para Sedativo no Dia 2 deve indicar Tolerância 0.")
 
-	# Trait Dependência Funcional
-	gerente_med.adicionar_trait(&"dependencia_funcional")
-	# Tomar ambos os vidros -> concede bônus "foco químico"
-	var res_foco := gerente_med.aplicar_escolha(2)
-	_verificar(res_foco["modificadores"].get("foco_quimico", false) == true, "Foco químico deve conferir bônus com ambos os vidros.")
-	_verificar(float(res_foco["modificadores"].get("bonus_tempo_tarefa", 0.0)) >= 0.50, "Bônus de tempo em tarefas do foco químico deve ser aplicado.")
+	# Dia 2: Repetir Estimulante -> Tolerância Nível 1 (buffs 50%, debuffs +50%)
+	var r2 := g_med.aplicar_escolha(0, vidros_est_vs_sed)
+	_verificar(r2["tolerancia"] == 1 and is_equal_approx(float(r2["fator_buff"]), 0.5) and is_equal_approx(float(r2["fator_debuff"]), 1.5), "Repetir família no Dia 2 deve reduzir buffs para 50% e elevar debuffs para 150%.")
+	_verificar(is_equal_approx(g_med.obter_modificador("mult_vel_movimento", 0.0), 0.09), "Com Tolerância 1, velocidade cai para +0.09.")
+	_verificar(is_equal_approx(g_med.obter_modificador("ruido_movimento", 0.0), 0.525), "Com Tolerância 1, ruído sobe para +0.525.")
 
-	# Tomar apenas 1 vidro com dependência funcional -> penalidade de abstinência
-	var res_abst := gerente_med.aplicar_escolha(0)
-	_verificar(res_abst["modificadores"].get("tremor_abstinencia", false) == true, "Abstinência deve aplicar penalidade ao tomar apenas um vidro.")
-	_verificar(float(res_abst["modificadores"].get("mult_impulso_erro", 0.0)) >= 0.25, "Impulso de erro aumentado na abstinência.")
+	# Endless Dia 3: Repetir Estimulante pela 2ª vez seguida -> Tolerância Máxima (buffs 0%, debuffs 200%)
+	g_med.limpar_efeitos_diarios()
+	var r3 := g_med.aplicar_escolha(0, vidros_est_vs_sed)
+	_verificar(r3["tolerancia"] == 2 and is_equal_approx(float(r3["fator_buff"]), 0.0) and is_equal_approx(float(r3["fator_debuff"]), 2.0), "2ª repetição seguida deve zerar buffs e dobrar debuffs.")
 
-	print("OK: Sistema High-Roller, traits e dependência funcional validados.")
+	# Trocar de família -> limpa tolerância e aplica 100%
+	g_med.limpar_efeitos_diarios()
+	var r_troca := g_med.aplicar_escolha(1, vidros_est_vs_sed)
+	_verificar(r_troca["tolerancia"] == 0 and r_troca["familia"] == &"sedativo", "Trocar de família deve limpar tolerância imediatamente.")
+	_verificar(is_equal_approx(g_med.obter_modificador("escuridao_noite", 0.0), 0.45), "Sedativo deve aplicar escuridao_noite = 0.45.")
+
+	# Verifica efeito real na lanterna (Estabilizador)
+	g_med.aplicar_escolha(0, {
+		"esquerda": [&"med_3_oval", &"med_3_pilula"],
+		"direita": [&"med_1_pilula", &"med_1_oval"],
+		"familia_esquerda": &"estabilizador",
+		"familia_direita": &"estimulante"
+	})
+	player._luz_lanterna_acesa = true
+	player.atualizar_efeitos_medicamentos()
+	if player.luz_lanterna != null:
+		_verificar(player.luz_lanterna.spot_range > player.ALCANCE_LANTERNA_PADRAO, "Drágea de Claridade deve ampliar o alcance real da lanterna.")
+
+	# Verifica efeito real de visão turva no FiltroDelusio
+	var filtro := hud.obter_filtro_delusio()
+	_verificar(filtro != null and is_equal_approx(filtro.calcular_distorcao_medicamentos(), 0.40), "FiltroDelusio deve ler distorcao_visual = 0.40 do Estabilizador.")
+
+	# Verifica efeito real de escuridão noturna no WorldEnvironment
+	g_med.aplicar_escolha(1, vidros_est_vs_sed)
+	var clima := mundo.get_node_or_null("WorldEnvironment") as ClimaAmbiente
+	if clima != null:
+		var cfg_noite := clima._obter_config_horario(ClimaAmbiente.EstadoDia.NOITE)
+		_verificar(float(cfg_noite["ambient_energy"]) < 0.72, "Sedativo com escuridao_noite deve escurecer a iluminação noturna em WorldEnvironment.")
+
+	g_med.resetar_historico_tolerancia()
+	player.atualizar_efeitos_medicamentos()
+	print("OK: Tolerância Química e efeitos reais (FOV/velocidade/lanterna/noite/visão turva) validados.")
 
 
 func _teste_4_menu_3d_e_blur_filtro(hud: HUD) -> void:

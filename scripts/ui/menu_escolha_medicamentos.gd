@@ -36,7 +36,6 @@ var label_efeitos_dir: Label = null
 var label_receita: Label = null
 var btn_esq: Button = null
 var btn_dir: Button = null
-var btn_ambos: Button = null
 
 var _cursor_na_janela: bool = true
 
@@ -118,33 +117,7 @@ func _construir_interface() -> void:
 	var coluna_dir := _criar_coluna_vidro(false)
 	hbox_vidros.add_child(coluna_dir)
 
-	# Abaixo e centralizado entre os dois botões: Ambos
-	var vbox_ambos := VBoxContainer.new()
-	vbox_ambos.name = "VBoxAmbos"
-	vbox_ambos.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox_ambos.add_theme_constant_override("separation", 4)
-	vbox_principal.add_child(vbox_ambos)
-
-	var center_ambos := CenterContainer.new()
-	vbox_ambos.add_child(center_ambos)
-
-	btn_ambos = Button.new()
-	btn_ambos.name = "BotaoAmbos"
-	btn_ambos.text = "Ambos"
-	btn_ambos.custom_minimum_size = Vector2(236, 44)
-	_estilizar_botao_escolha(btn_ambos, true)
-	btn_ambos.pressed.connect(func(): escolher(2))
-	center_ambos.add_child(btn_ambos)
-
-	var hint_ambos := Label.new()
-	hint_ambos.name = "LabelHintAmbos"
-	hint_ambos.text = "High Roller · Aumenta tolerância química"
-	hint_ambos.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint_ambos.add_theme_font_size_override("font_size", 11)
-	hint_ambos.add_theme_color_override("font_color", Color("#bba777"))
-	vbox_ambos.add_child(hint_ambos)
-
-	# Rodapé discreto para tolerância química & traits ativos
+	# Rodapé discreto para tolerância química
 	var center_rodape := CenterContainer.new()
 	vbox_principal.add_child(center_rodape)
 
@@ -152,20 +125,15 @@ func _construir_interface() -> void:
 	label_receita.name = "LabelReceitaRodape"
 	label_receita.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label_receita.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label_receita.custom_minimum_size = Vector2(680, 0)
+	label_receita.custom_minimum_size = Vector2(720, 0)
 	label_receita.add_theme_font_size_override("font_size", 12)
 	label_receita.add_theme_color_override("font_color", Color("#9fa6b2"))
 	center_rodape.add_child(label_receita)
 
-	# Vizinhança explícita de foco para navegação fluida com D-Pad / Analógico Xbox
-	if btn_esq != null and btn_dir != null and btn_ambos != null:
+	# Vizinhança explícita de foco para navegação fluida entre os 2 vidros
+	if btn_esq != null and btn_dir != null:
 		btn_esq.focus_neighbor_right = btn_dir.get_path()
-		btn_esq.focus_neighbor_bottom = btn_ambos.get_path()
 		btn_dir.focus_neighbor_left = btn_esq.get_path()
-		btn_dir.focus_neighbor_bottom = btn_ambos.get_path()
-		btn_ambos.focus_neighbor_top = btn_esq.get_path()
-		btn_ambos.focus_neighbor_left = btn_esq.get_path()
-		btn_ambos.focus_neighbor_right = btn_dir.get_path()
 
 
 func _criar_coluna_vidro(eh_esquerdo: bool) -> VBoxContainer:
@@ -195,7 +163,7 @@ func _criar_coluna_vidro(eh_esquerdo: bool) -> VBoxContainer:
 	label_ef.name = "LabelEfeitosEsq" if eh_esquerdo else "LabelEfeitosDir"
 	label_ef.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label_ef.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label_ef.custom_minimum_size = Vector2(340, 56)
+	label_ef.custom_minimum_size = Vector2(360, 74)
 	label_ef.add_theme_font_size_override("font_size", 13)
 	label_ef.add_theme_color_override("font_color", Color("#d8dde6"))
 	vbox.add_child(label_ef)
@@ -569,18 +537,6 @@ func abrir(vidros: Dictionary = {}) -> void:
 	else:
 		vidros_atuais = vidros.duplicate(true)
 
-	# No Modo História, o Comprimido Preto Selado (med_4_oval) permanece bloqueado para preservar a narrativa.
-	if gerenciador != null and gerenciador.has_method("_eh_modo_historia_ativo") and gerenciador._eh_modo_historia_ativo():
-		var padrao := gerenciador.obter_loot_table_padrao()
-		if not padrao.is_empty():
-			for lado in ["esquerda", "direita"]:
-				var lista: Array = vidros_atuais.get(lado, [])
-				for i in range(lista.size()):
-					var id_p: StringName = StringName(lista[i])
-					if gerenciador.CATALOGO.has(id_p) and bool(gerenciador.CATALOGO[id_p].get("raro", false)):
-						lista[i] = padrao[randi() % padrao.size()]
-				vidros_atuais[lado] = lista
-
 	if pivo_esq != null:
 		pivo_esq.rotation = Vector3.ZERO
 	if pivo_dir != null:
@@ -651,32 +607,57 @@ func _popular_vidros() -> void:
 			pilulas_rb_dir.append(rb)
 
 
-func _gerar_texto_efeitos(ids: Array) -> String:
+func _obter_familia_lado(lado: String, ids: Array) -> StringName:
+	var chave_fam := "familia_" + lado
+	if vidros_atuais.has(chave_fam) and StringName(vidros_atuais[chave_fam]) != &"":
+		return StringName(vidros_atuais[chave_fam])
+	if gerenciador != null and not ids.is_empty():
+		return gerenciador.obter_familia_pilula(StringName(ids[0]))
+	return &""
+
+
+func _gerar_texto_efeitos(lado: String, ids: Array) -> Dictionary:
 	var linhas: Array[String] = []
+	var fam_id := _obter_familia_lado(lado, ids)
+	var nivel_tol: int = 0
+	if gerenciador != null and fam_id != &"":
+		var nome_fam := gerenciador.obter_nome_familia(fam_id).to_upper()
+		nivel_tol = gerenciador.obter_nivel_tolerancia_se_escolher(fam_id)
+		if nivel_tol == 1:
+			linhas.append("%s  [TOLERÂNCIA: buffs pela metade, colaterais piores]" % nome_fam)
+		elif nivel_tol >= 2:
+			linhas.append("%s  [TOLERÂNCIA MÁXIMA: sem buffs, colaterais dobrados]" % nome_fam)
+		else:
+			linhas.append(nome_fam)
+
 	for id in ids:
-		if gerenciador != null and gerenciador.CATALOGO.has(id):
-			var dados = gerenciador.CATALOGO[id]
+		var p_id := StringName(id)
+		if gerenciador != null and gerenciador.CATALOGO.has(p_id):
+			var dados = gerenciador.CATALOGO[p_id]
 			linhas.append("• +" + String(dados.get("buff", "")) + "  |  -" + String(dados.get("debuff", "")))
-	return "\n".join(linhas)
+	return {"texto": "\n".join(linhas), "tolerancia": nivel_tol}
 
 
 func _atualizar_textos() -> void:
 	if label_efeitos_esq:
-		label_efeitos_esq.text = _gerar_texto_efeitos(vidros_atuais.get("esquerda", []))
+		var info_esq := _gerar_texto_efeitos("esquerda", vidros_atuais.get("esquerda", []))
+		label_efeitos_esq.text = String(info_esq["texto"])
+		var cor_esq := Color("#e8b86d") if int(info_esq["tolerancia"]) > 0 else Color("#d8dde6")
+		label_efeitos_esq.add_theme_color_override("font_color", cor_esq)
 	if label_efeitos_dir:
-		label_efeitos_dir.text = _gerar_texto_efeitos(vidros_atuais.get("direita", []))
+		var info_dir := _gerar_texto_efeitos("direita", vidros_atuais.get("direita", []))
+		label_efeitos_dir.text = String(info_dir["texto"])
+		var cor_dir := Color("#e8b86d") if int(info_dir["tolerancia"]) > 0 else Color("#d8dde6")
+		label_efeitos_dir.add_theme_color_override("font_color", cor_dir)
 
 	if label_receita and gerenciador:
-		var nivel_hr := "+".repeat(mini(gerenciador.streak_high_roller, 5)) if gerenciador.streak_high_roller > 0 else "Nenhuma"
-		var partes: Array[String] = ["Tolerância Química: " + nivel_hr]
-		if not gerenciador.traits_ativos.is_empty():
-			var nomes_traits: Array[String] = []
-			for t_id in gerenciador.traits_ativos:
-				if gerenciador.TRAITS_CATALOGO.has(t_id):
-					nomes_traits.append(String(gerenciador.TRAITS_CATALOGO[t_id]["nome"]))
-			if not nomes_traits.is_empty():
-				partes.append("Traits: " + ", ".join(nomes_traits))
-		label_receita.text = "  ·  ".join(partes)
+		if gerenciador.ultima_familia_consumida == &"":
+			label_receita.text = "Tolerância Química: Nenhuma — repetir a mesma família amanhã reduz os benefícios e agrava os colaterais."
+			label_receita.add_theme_color_override("font_color", Color("#9fa6b2"))
+		else:
+			var nome_ant := gerenciador.obter_nome_familia(gerenciador.ultima_familia_consumida)
+			label_receita.text = "Tolerância Química ativa em %s — repetir hoje reduz buffs pela metade e agrava colaterais; trocar limpa a tolerância." % nome_ant
+			label_receita.add_theme_color_override("font_color", Color("#d8b982"))
 
 
 static func calcular_norm_relativo_ao_centro(pos_mouse_px: Vector2, rect_cont: Rect2) -> Vector2:

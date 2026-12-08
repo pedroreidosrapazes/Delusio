@@ -1,348 +1,289 @@
 class_name GerenciadorMedicamentos
 extends Node
 
-## Gerenciador do catálogo de medicamentos, loot tables e traits High-Roller.
+## Gerenciador enxuto do catálogo de medicamentos (3 famílias, 6 pílulas)
+## e do sistema de Tolerância Química entre dias.
 
 signal escolha_aplicada(opcao: int, resultado: Dictionary)
-signal trait_desbloqueado(trait_id: StringName, dados: Dictionary)
+
+const FAMILIAS: Dictionary = {
+	&"estimulante": {
+		"id": &"estimulante",
+		"nome": "Estimulante",
+		"pilulas": [&"med_1_pilula", &"med_1_oval"]
+	},
+	&"sedativo": {
+		"id": &"sedativo",
+		"nome": "Sedativo",
+		"pilulas": [&"med_2_pilula", &"med_2_oval"]
+	},
+	&"estabilizador": {
+		"id": &"estabilizador",
+		"nome": "Estabilizador",
+		"pilulas": [&"med_3_oval", &"med_3_pilula"]
+	}
+}
 
 const CATALOGO: Dictionary = {
-	&"med_1_oval": {
-		"id": &"med_1_oval",
-		"nome": "Comprimido Oval Laranja",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 1 - OVAL.blend",
-		"buff": "Velocidade de caminhada +",
-		"debuff": "Tensão noturna -",
-		"massa": 1.0,
-		"atrito": 0.45,
-		"raro": false,
-		"mods": {"mult_vel_andar": 0.08, "offset_tensao_noite": 0.08}
-	},
-	&"med_1_oval_quebrado": {
-		"id": &"med_1_oval_quebrado",
-		"nome": "Comprimido Oval Partido",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 1 - OVAL QUEBRADO.blend",
-		"buff": "Velocidade de caminhada +",
-		"debuff": "Estabilidade no esconderijo --",
-		"massa": 0.7,
-		"atrito": 0.65,
-		"raro": false,
-		"mods": {"mult_vel_andar": 0.06, "instabilidade_esconderijo": 0.25}
-	},
 	&"med_1_pilula": {
 		"id": &"med_1_pilula",
-		"nome": "Cápsula Bicolor Vermelha",
+		"nome": "Cápsula Estimulante",
+		"familia": &"estimulante",
 		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 1 - PÍLULA.blend",
-		"buff": "Velocidade de caminhada ++",
-		"debuff": "Duração do dia --",
-		"massa": 0.55,
+		"buff": "Movimento mais rápido +",
+		"debuff": "Passos mais barulhentos -",
+		"massa": 0.60,
 		"atrito": 0.30,
-		"raro": false,
-		"mods": {"mult_vel_andar": 0.14, "mult_tempo_dia": -0.15}
+		"mods_buff": {"mult_vel_movimento": 0.18},
+		"mods_debuff": {"ruido_movimento": 0.35}
 	},
-	&"med_1_redondo": {
-		"id": &"med_1_redondo",
-		"nome": "Drágea Amarela",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 1 - REDONDO.blend",
-		"buff": "Fôlego de corrida +",
-		"debuff": "Alcance da lanterna -",
-		"massa": 1.1,
-		"atrito": 0.50,
-		"raro": false,
-		"mods": {"mult_vel_correr": 0.10, "mult_alcance_lanterna": -0.12}
-	},
-	&"med_2_oval": {
-		"id": &"med_2_oval",
-		"nome": "Comprimido Oval Azul Claro",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 2 - OVAL.blend",
-		"buff": "Tempo nas tarefas +",
-		"debuff": "Velocidade de caminhada -",
-		"massa": 1.3,
-		"atrito": 0.55,
-		"raro": false,
-		"mods": {"bonus_tempo_tarefa": 0.8, "mult_vel_andar": -0.06}
-	},
-	&"med_2_oval_quebrado": {
-		"id": &"med_2_oval_quebrado",
-		"nome": "Comprimido Oval Azul Partido",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 2 - OVAL QUEBRADO.blend",
-		"buff": "Tempo nas tarefas +",
-		"debuff": "Calma ao errar tarefa --",
-		"massa": 0.85,
-		"atrito": 0.70,
-		"raro": false,
-		"mods": {"bonus_tempo_tarefa": 0.6, "mult_impulso_erro": 0.35}
+	&"med_1_oval": {
+		"id": &"med_1_oval",
+		"nome": "Comprimido de Foco",
+		"familia": &"estimulante",
+		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 1 - OVAL.blend",
+		"buff": "Campo de visão mais amplo +",
+		"debuff": "Criaturas mais agressivas -",
+		"massa": 1.0,
+		"atrito": 0.45,
+		"mods_buff": {"offset_fov": 10.0},
+		"mods_debuff": {"agressividade_silhueta": 0.20}
 	},
 	&"med_2_pilula": {
 		"id": &"med_2_pilula",
-		"nome": "Cápsula Bicolor Azul",
+		"nome": "Cápsula Noturna",
+		"familia": &"sedativo",
 		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 2 - PÍLULA.blend",
-		"buff": "Tempo nas tarefas ++",
-		"debuff": "Discrição da lanterna --",
-		"massa": 0.60,
+		"buff": "Mais tempo nas tarefas +",
+		"debuff": "Noite mais escura -",
+		"massa": 0.65,
 		"atrito": 0.32,
-		"raro": false,
-		"mods": {"bonus_tempo_tarefa": 1.4, "mult_atracao_lanterna": 0.30}
+		"mods_buff": {"bonus_tempo_tarefa": 1.5},
+		"mods_debuff": {"escuridao_noite": 0.45}
 	},
-	&"med_2_redondo": {
-		"id": &"med_2_redondo",
-		"nome": "Drágea Azul Escura",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 2 - REDONDO.blend",
-		"buff": "Recuperação de erro nas tarefas +",
-		"debuff": "Visão periférica -",
+	&"med_2_oval": {
+		"id": &"med_2_oval",
+		"nome": "Comprimido Calmante",
+		"familia": &"sedativo",
+		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 2 - OVAL.blend",
+		"buff": "Passos mais silenciosos +",
+		"debuff": "Visão em túnel -",
 		"massa": 1.25,
-		"atrito": 0.52,
-		"raro": false,
-		"mods": {"mult_bloqueio_erro": -0.35, "offset_tensao_base": 0.06}
+		"atrito": 0.50,
+		"mods_buff": {"ruido_movimento": -0.35},
+		"mods_debuff": {"offset_fov": -10.0}
 	},
 	&"med_3_oval": {
 		"id": &"med_3_oval",
-		"nome": "Comprimido Oval Verde",
+		"nome": "Drágea de Claridade",
+		"familia": &"estabilizador",
 		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 3 - OVAL.blend",
-		"buff": "Calma na escuridão +",
-		"debuff": "Agilidade nas tarefas -",
-		"massa": 1.4,
-		"atrito": 0.60,
-		"raro": false,
-		"mods": {"resistencia_escuridao": 0.30, "bonus_tempo_tarefa": -0.4}
-	},
-	&"med_3_oval_quebrado": {
-		"id": &"med_3_oval_quebrado",
-		"nome": "Comprimido Oval Verde Partido",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 3 - OVAL QUEBRADO.blend",
-		"buff": "Calma na escuridão +",
-		"debuff": "Passos silenciosos --",
-		"massa": 0.9,
-		"atrito": 0.75,
-		"raro": false,
-		"mods": {"resistencia_escuridao": 0.25, "ruido_movimento": 0.30}
+		"buff": "Lanterna mais forte +",
+		"debuff": "Menos tempo nas tarefas -",
+		"massa": 1.35,
+		"atrito": 0.55,
+		"mods_buff": {"mult_alcance_lanterna": 0.25},
+		"mods_debuff": {"bonus_tempo_tarefa": -1.0}
 	},
 	&"med_3_pilula": {
 		"id": &"med_3_pilula",
-		"nome": "Cápsula Bicolor Verde",
+		"nome": "Cápsula Estabilizadora",
+		"familia": &"estabilizador",
 		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 3 - PÍLULA.blend",
-		"buff": "Duração do dia ++",
-		"debuff": "Lucidez na escuridão --",
-		"massa": 0.65,
+		"buff": "Criaturas menos agressivas +",
+		"debuff": "Visão turva -",
+		"massa": 0.70,
 		"atrito": 0.35,
-		"raro": false,
-		"mods": {"mult_tempo_dia": 0.20, "agressividade_silhueta": 0.25}
-	},
-	&"med_3_redondo": {
-		"id": &"med_3_redondo",
-		"nome": "Drágea Verde de Adrenalina",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 3 - REDONDO.blend",
-		"cor_placeholder": Color("#3a9c5a"),
-		"buff": "Sobrevive a uma captura +",
-		"debuff": "Tensão noturna --",
-		"massa": 1.15,
-		"atrito": 0.48,
-		"raro": false,
-		"mods": {"segunda_chance_captura": 1.0, "offset_tensao_noite": 0.14}
-	},
-	&"med_4_oval": {
-		"id": &"med_4_oval",
-		"nome": "Comprimido Preto Selado",
-		"modelo": "res://assets/medicamentos_e_placa/MEDICAMENTO 4 - OVAL.blend",
-		"buff": "Tarefas do dia resolvidas +++",
-		"debuff": "Paranoia noturna ---",
-		"massa": 1.8,
-		"atrito": 0.40,
-		"raro": true,
-		"mods": {"resolver_dia_imediato": true, "agressividade_silhueta": 0.60, "recargas_noturnas_extras": 2}
+		"mods_buff": {"agressividade_silhueta": -0.25},
+		"mods_debuff": {"distorcao_visual": 0.40}
 	}
 }
 
-const TRAITS_CATALOGO: Dictionary = {
-	&"olhos_de_coruja": {
-		"id": &"olhos_de_coruja",
-		"nome": "Olhos de Coruja",
-		"descricao": "Visão aguçada na penumbra + / Sensibilidade à luz da lanterna -",
-		"mods": {"alcance_visao_noite": 0.30, "sensibilidade_luz": 0.20}
-	},
-	&"adrenalina_cronica": {
-		"id": &"adrenalina_cronica",
-		"nome": "Adrenalina Crônica",
-		"descricao": "Velocidade em perigo ++ / Pânico sob perseguição --",
-		"mods": {"mult_vel_perigo": 0.20, "aceleracao_tensao": 0.30}
-	},
-	&"dependencia_funcional": {
-		"id": &"dependencia_funcional",
-		"nome": "Dependência Funcional",
-		"descricao": "Foco químico com dose dupla ++ / Tremores e ansiedade na abstinência --",
-		"mods": {}
-	},
-	&"sorte_do_abismo": {
-		"id": &"sorte_do_abismo",
-		"nome": "Sorte do Abismo",
-		"descricao": "Atração por substâncias raras ++ / Tensão existencial permanente -",
-		"mods": {"chance_rara_bonus": 0.06, "offset_tensao_base": 0.04}
-	}
-}
-
-var streak_high_roller: int = 0
-var traits_ativos: Array[StringName] = []
 var pilulas_consumidas_hoje: Array[StringName] = []
 var modificadores_atuais: Dictionary = {}
 var vidros_sorteados_atuais: Dictionary = {}
+
+## Estado de Tolerância Química persistido entre dias da mesma partida
+var ultima_familia_consumida: StringName = &""
+var repeticoes_consecutivas_familia: int = 0
+var familia_ativa_hoje: StringName = &""
+var tolerancia_ativa_hoje: int = 0
 
 
 func obter_catalogo() -> Dictionary:
 	return CATALOGO.duplicate(true)
 
 
+func obter_familias() -> Dictionary:
+	return FAMILIAS.duplicate(true)
+
+
 func obter_loot_table_padrao() -> Array[StringName]:
 	var lista: Array[StringName] = []
 	for id in CATALOGO:
-		if not CATALOGO[id]["raro"]:
-			lista.append(id)
+		lista.append(id)
 	return lista
 
 
-func obter_loot_table_rara() -> Array[StringName]:
-	var lista: Array[StringName] = []
-	for id in CATALOGO:
-		if CATALOGO[id]["raro"]:
-			lista.append(id)
-	return lista
+func obter_familia_pilula(id: StringName) -> StringName:
+	if CATALOGO.has(id):
+		return StringName(CATALOGO[id].get("familia", &""))
+	return &""
 
 
-func _eh_modo_historia_ativo() -> bool:
-	if GameManager.instance != null:
-		return GameManager.instance.modo_jogo == GameManager.ModoJogo.HISTORIA
-	return GameManager.modo_jogo_selecionado == GameManager.ModoJogo.HISTORIA
+func obter_nome_familia(familia_id: StringName) -> String:
+	if FAMILIAS.has(familia_id):
+		return String(FAMILIAS[familia_id].get("nome", String(familia_id)))
+	return String(familia_id)
 
 
-func calcular_chance_rara() -> float:
-	if _eh_modo_historia_ativo():
-		return 0.0
-	var chance: float = 0.02 + float(streak_high_roller) * 0.03
-	if tem_trait(&"sorte_do_abismo"):
-		chance += 0.06
-	return clampf(chance, 0.0, 1.0)
+func obter_nivel_tolerancia_se_escolher(familia_id: StringName) -> int:
+	if familia_id == &"" or ultima_familia_consumida == &"":
+		return 0
+	if familia_id != ultima_familia_consumida:
+		return 0
+	return mini(repeticoes_consecutivas_familia + 1, 2)
 
 
-func sortear_pilula() -> StringName:
-	if not _eh_modo_historia_ativo():
-		var chance_rara := calcular_chance_rara()
-		if randf() < chance_rara:
-			var rara := obter_loot_table_rara()
-			if rara.size() > 0:
-				return rara[randi() % rara.size()]
-
-	var padrao := obter_loot_table_padrao()
-	return padrao[randi() % padrao.size()]
+func obter_resumo_dose_atual() -> String:
+	if familia_ativa_hoje == &"":
+		return "Nenhuma"
+	var nome_fam := obter_nome_familia(familia_ativa_hoje)
+	if tolerancia_ativa_hoje >= 2:
+		return "%s (Tolerância Máxima)" % nome_fam
+	if tolerancia_ativa_hoje == 1:
+		return "%s (Tolerância)" % nome_fam
+	return "%s (Normal)" % nome_fam
 
 
 func sortear_vidros_manha() -> Dictionary:
+	var todas_familias: Array[StringName] = []
+	for f_id in FAMILIAS:
+		todas_familias.append(f_id)
+
+	var fam_esq: StringName = &""
+	var fam_dir: StringName = &""
+
+	if ultima_familia_consumida != &"" and FAMILIAS.has(ultima_familia_consumida):
+		var outras: Array[StringName] = []
+		for f_id in todas_familias:
+			if f_id != ultima_familia_consumida:
+				outras.append(f_id)
+		var outra_fam := outras[randi() % outras.size()]
+		if randi() % 2 == 0:
+			fam_esq = ultima_familia_consumida
+			fam_dir = outra_fam
+		else:
+			fam_esq = outra_fam
+			fam_dir = ultima_familia_consumida
+	else:
+		todas_familias.shuffle()
+		fam_esq = todas_familias[0]
+		fam_dir = todas_familias[1]
+
+	var pilulas_esq: Array[StringName] = []
+	for p_id in FAMILIAS[fam_esq].get("pilulas", []):
+		pilulas_esq.append(StringName(p_id))
+
+	var pilulas_dir: Array[StringName] = []
+	for p_id in FAMILIAS[fam_dir].get("pilulas", []):
+		pilulas_dir.append(StringName(p_id))
+
 	vidros_sorteados_atuais = {
-		"esquerda": [sortear_pilula(), sortear_pilula()],
-		"direita": [sortear_pilula(), sortear_pilula()]
+		"esquerda": pilulas_esq,
+		"direita": pilulas_dir,
+		"familia_esquerda": fam_esq,
+		"familia_direita": fam_dir
 	}
 	return vidros_sorteados_atuais.duplicate(true)
-
-
-func tem_trait(trait_id: StringName) -> bool:
-	return traits_ativos.has(trait_id)
-
-
-func adicionar_trait(trait_id: StringName) -> bool:
-	if not TRAITS_CATALOGO.has(trait_id) or tem_trait(trait_id):
-		return false
-	traits_ativos.append(trait_id)
-	trait_desbloqueado.emit(trait_id, TRAITS_CATALOGO[trait_id])
-	return true
-
-
-func remover_trait(trait_id: StringName) -> bool:
-	if not tem_trait(trait_id):
-		return false
-	traits_ativos.erase(trait_id)
-	return true
 
 
 func obter_modificador(nome_mod: String, valor_padrao: float = 0.0) -> float:
 	return float(modificadores_atuais.get(nome_mod, valor_padrao))
 
 
-func possui_protecao_segunda_captura() -> bool:
-	return obter_modificador("segunda_chance_captura", 0.0) >= 1.0
-
-
 func limpar_efeitos_diarios() -> void:
 	pilulas_consumidas_hoje.clear()
 	modificadores_atuais.clear()
+	familia_ativa_hoje = &""
+	tolerancia_ativa_hoje = 0
+
+
+func resetar_historico_tolerancia() -> void:
+	ultima_familia_consumida = &""
+	repeticoes_consecutivas_familia = 0
+	limpar_efeitos_diarios()
+
+
+func _inferir_familia_lista(lista: Array) -> StringName:
+	for item in lista:
+		var fam := obter_familia_pilula(StringName(item))
+		if fam != &"":
+			return fam
+	return &""
 
 
 func aplicar_escolha(opcao: int, vidros_sorteados: Dictionary = {}) -> Dictionary:
-	# opcao: 0 = esquerda (2 pílulas), 1 = direita (2 pílulas), 2 = ambos (4 pílulas)
+	# Apenas 0 (Esquerda) ou 1 (Direita)
+	var escolha_valida: int = 1 if opcao == 1 else 0
+
 	if not vidros_sorteados.is_empty():
 		vidros_sorteados_atuais = vidros_sorteados.duplicate(true)
 	elif vidros_sorteados_atuais.is_empty():
 		sortear_vidros_manha()
 
+	var lado_chave := "direita" if escolha_valida == 1 else "esquerda"
+	var familia_chave := "familia_direita" if escolha_valida == 1 else "familia_esquerda"
+
 	var pilulas_escolhidas: Array[StringName] = []
-	match opcao:
-		0:
-			pilulas_escolhidas.append_array(vidros_sorteados_atuais.get("esquerda", []))
-			streak_high_roller = maxi(0, streak_high_roller - 1)
-		1:
-			pilulas_escolhidas.append_array(vidros_sorteados_atuais.get("direita", []))
-			streak_high_roller = maxi(0, streak_high_roller - 1)
-		2:
-			pilulas_escolhidas.append_array(vidros_sorteados_atuais.get("esquerda", []))
-			pilulas_escolhidas.append_array(vidros_sorteados_atuais.get("direita", []))
-			streak_high_roller += 1
+	for p in vidros_sorteados_atuais.get(lado_chave, []):
+		pilulas_escolhidas.append(StringName(p))
 
-			# Sorteia/desbloqueia um novo trait se houver traits disponíveis
-			var traits_disponiveis: Array[StringName] = []
-			for t_id in TRAITS_CATALOGO:
-				if not tem_trait(t_id):
-					traits_disponiveis.append(t_id)
-			if traits_disponiveis.size() > 0:
-				var sorteado = traits_disponiveis[randi() % traits_disponiveis.size()]
-				adicionar_trait(sorteado)
+	var familia_escolhida: StringName = StringName(vidros_sorteados_atuais.get(familia_chave, &""))
+	if familia_escolhida == &"":
+		familia_escolhida = _inferir_familia_lista(pilulas_escolhidas)
 
+	if familia_escolhida != &"" and familia_escolhida == ultima_familia_consumida:
+		repeticoes_consecutivas_familia += 1
+	else:
+		repeticoes_consecutivas_familia = 0
+
+	ultima_familia_consumida = familia_escolhida
 	limpar_efeitos_diarios()
-	if _eh_modo_historia_ativo():
-		var padrao := obter_loot_table_padrao()
-		for i in range(pilulas_escolhidas.size()):
-			var p_id := pilulas_escolhidas[i]
-			if CATALOGO.has(p_id) and bool(CATALOGO[p_id].get("raro", false)) and not padrao.is_empty():
-				pilulas_escolhidas[i] = padrao[randi() % padrao.size()]
+
+	familia_ativa_hoje = familia_escolhida
+	tolerancia_ativa_hoje = mini(repeticoes_consecutivas_familia, 2)
 	pilulas_consumidas_hoje = pilulas_escolhidas.duplicate()
 
-	# Acumula modificadores das pílulas consumidas
-	for p_id in pilulas_consumidas_hoje:
-		if CATALOGO.has(p_id):
-			var mods: Dictionary = CATALOGO[p_id].get("mods", {})
-			for m_key in mods:
-				var val = mods[m_key]
-				if val is bool:
-					modificadores_atuais[m_key] = val
-				else:
-					modificadores_atuais[m_key] = float(modificadores_atuais.get(m_key, 0.0)) + float(val)
+	var fator_buff: float = 1.0
+	var fator_debuff: float = 1.0
+	if tolerancia_ativa_hoje == 1:
+		fator_buff = 0.5
+		fator_debuff = 1.5
+	elif tolerancia_ativa_hoje >= 2:
+		fator_buff = 0.0
+		fator_debuff = 2.0
 
-	# Efeitos dinâmicos do trait "dependência funcional"
-	if tem_trait(&"dependencia_funcional"):
-		if opcao == 2:
-			# Foco químico com dose dupla ++
-			modificadores_atuais["foco_quimico"] = true
-			modificadores_atuais["mult_vel_andar"] = float(modificadores_atuais.get("mult_vel_andar", 0.0)) + 0.06
-			modificadores_atuais["bonus_tempo_tarefa"] = float(modificadores_atuais.get("bonus_tempo_tarefa", 0.0)) + 0.50
-		else:
-			# Tremor de abstinência --
-			modificadores_atuais["tremor_abstinencia"] = true
-			modificadores_atuais["mult_impulso_erro"] = float(modificadores_atuais.get("mult_impulso_erro", 0.0)) + 0.25
-			modificadores_atuais["mult_vel_andar"] = float(modificadores_atuais.get("mult_vel_andar", 0.0)) - 0.05
+	for p_id in pilulas_consumidas_hoje:
+		if not CATALOGO.has(p_id):
+			continue
+		var dados: Dictionary = CATALOGO[p_id]
+		var mods_b: Dictionary = dados.get("mods_buff", {})
+		for m_key in mods_b:
+			modificadores_atuais[m_key] = float(modificadores_atuais.get(m_key, 0.0)) + float(mods_b[m_key]) * fator_buff
+		var mods_d: Dictionary = dados.get("mods_debuff", {})
+		for m_key in mods_d:
+			modificadores_atuais[m_key] = float(modificadores_atuais.get(m_key, 0.0)) + float(mods_d[m_key]) * fator_debuff
 
 	var resultado := {
-		"opcao": opcao,
+		"opcao": escolha_valida,
+		"familia": familia_ativa_hoje,
+		"tolerancia": tolerancia_ativa_hoje,
+		"fator_buff": fator_buff,
+		"fator_debuff": fator_debuff,
 		"pilulas": pilulas_consumidas_hoje.duplicate(),
-		"streak_high_roller": streak_high_roller,
-		"traits_ativos": traits_ativos.duplicate(),
 		"modificadores": modificadores_atuais.duplicate()
 	}
 
-	escolha_aplicada.emit(opcao, resultado)
+	escolha_aplicada.emit(escolha_valida, resultado)
 	return resultado

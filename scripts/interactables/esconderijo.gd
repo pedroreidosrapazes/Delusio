@@ -72,12 +72,8 @@ func entrar(player: Player) -> void:
 		_moveu_jogador_ao_entrar = true
 	player.entrar_esconderijo(self)
 
-	# Se houver GameManager com medicamentos ativos, ajusta estabilidade
 	var gerente := GameManager.instance
 	estabilidade_atual = 1.0
-	if gerente != null and gerente.gerenciador_medicamentos != null:
-		var penalidade := gerente.gerenciador_medicamentos.obter_modificador("instabilidade_esconderijo", 0.0)
-		estabilidade_atual = clampf(1.0 - penalidade, 0.20, 1.0)
 
 	if player.esta_com_lanterna_acesa() and gerente != null:
 		gerente.status_temporario.emit("A luz está vazando! Apague a lanterna [F]!")

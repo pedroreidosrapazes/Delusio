@@ -90,19 +90,8 @@ func obter_total_pistas_catalogo() -> int:
 	return 0
 
 
-func atualizar_lucidez_por_medicamentos(gerenciador_med: GerenciadorMedicamentos) -> float:
-	var base := 0.50
-	if gerenciador_med != null:
-		base += float(gerenciador_med.obter_modificador("alcance_visao_noite", 0.0)) * 0.40
-		base += float(gerenciador_med.obter_modificador("resistencia_escuridao", 0.0)) * 0.45
-		base += maxf(0.0, float(gerenciador_med.obter_modificador("bonus_tempo_tarefa", 0.0))) * 0.12
-		if bool(gerenciador_med.modificadores_atuais.get("foco_quimico", false)):
-			base += 0.15
-		if bool(gerenciador_med.modificadores_atuais.get("tremor_abstinencia", false)):
-			base -= 0.15
-		base -= float(gerenciador_med.obter_modificador("instabilidade_esconderijo", 0.0)) * 0.35
-		base -= float(gerenciador_med.obter_modificador("offset_tensao_noite", 0.0)) * 0.60
-	lucidez_atual = clampf(base, 0.15, 1.0)
+func atualizar_lucidez_por_medicamentos(_gerenciador_med: GerenciadorMedicamentos) -> float:
+	lucidez_atual = 0.50
 	_atualizar_brilho_anomalias()
 	misterio_atualizado.emit()
 	return lucidez_atual

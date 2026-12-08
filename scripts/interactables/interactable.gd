@@ -29,8 +29,6 @@ func obter_config_sequencia() -> Dictionary:
 	if gerente != null and ("gerenciador_medicamentos" in gerente) and gerente.gerenciador_medicamentos != null:
 		var bonus_t: float = float(gerente.gerenciador_medicamentos.obter_modificador("bonus_tempo_tarefa", 0.0))
 		tempo_base = maxf(1.5, tempo_base + bonus_t)
-		var mult_b: float = float(gerente.gerenciador_medicamentos.obter_modificador("mult_bloqueio_erro", 0.0))
-		bloq_base = maxf(0.05, bloq_base * (1.0 + mult_b))
 
 	return {
 		"ativo": exigir_sequencia_direcional,

@@ -13,8 +13,6 @@ signal horario_alterado(estado: int)
 signal tempo_dia_atualizado(restante: float, total: float, horario: int)
 signal vigilia_progresso_atualizado(progresso: float, concluida: bool, resumo: String)
 signal jogador_capturado_na_noite(monstro: Node3D)
-signal segunda_chance_consumida(monstro: Node3D)
-signal protecao_captura_alterada(ativa: bool)
 signal noite_sobrevivida(dia_concluido: int, dias_sobrevividos: int, novo_recorde: bool)
 signal game_over_disparado(resumo: Dictionary)
 signal documento_lido_registrado(documento_id: StringName)
@@ -197,7 +195,6 @@ var jornal_silhueta_lido: bool = false
 var estagio_introducao_silhueta: int = 0
 
 var jogo_encerrado: bool = false
-var cargas_segunda_chance_restantes: int = 0
 var capturas_sofridas_na_noite: int = 0
 var dias_sobrevividos: int = 0
 var tarefas_concluidas_rodada: int = 0
@@ -636,16 +633,6 @@ func _pode_persistir_save_endless() -> bool:
 	return DisplayServer.get_name() != "headless"
 
 
-func _calcular_cargas_segunda_chance() -> int:
-	if gerenciador_medicamentos != null and gerenciador_medicamentos.has_method("possui_protecao_segunda_captura"):
-		return 1 if gerenciador_medicamentos.possui_protecao_segunda_captura() else 0
-	return 0
-
-
-func possui_protecao_captura_ativa() -> bool:
-	return cargas_segunda_chance_restantes > 0
-
-
 func obter_parametros_dificuldade_dia(dia: int = -1) -> Dictionary:
 	var d: int = dia if dia > 0 else dia_atual
 	var nivel: int = maxi(0, d - 1) if modo_jogo == ModoJogo.ENDLESS else 0
@@ -704,33 +691,12 @@ func deve_bloquear_portas_intro() -> bool:
 
 
 func _ao_aplicar_escolha_medicamentos(_opcao: int, _resultado: Dictionary) -> void:
-	cargas_segunda_chance_restantes = _calcular_cargas_segunda_chance()
-	protecao_captura_alterada.emit(cargas_segunda_chance_restantes > 0)
-
-	if horario_atual == 0 and not jogo_encerrado and not em_pesadelo and not evento_madrugada_ativo:
-		var mult_t: float = 0.0
-		if gerenciador_medicamentos != null:
-			mult_t = gerenciador_medicamentos.obter_modificador("mult_tempo_dia", 0.0)
-		var params: Dictionary = obter_parametros_dificuldade_dia(dia_atual)
-		var mult_dia_endless: float = float(params.get("mult_duracao_dia", 1.0))
-		var nova_duracao: float = maxf(60.0, duracao_dia_segundos * mult_dia_endless * (1.0 + mult_t))
-		var frac_restante: float = clampf(tempo_dia_restante / maxf(1.0, duracao_dia_efetiva), 0.0, 1.0)
-		duracao_dia_efetiva = nova_duracao
-		tempo_dia_restante = maxf(1.0, duracao_dia_efetiva * frac_restante)
-		tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
-
-		if modo_jogo != ModoJogo.HISTORIA and gerenciador_medicamentos != null and gerenciador_medicamentos.obter_modificador("resolver_dia_imediato", 0.0) > 0.0:
-			if tarefas_concluidas < tarefas_totais:
-				for id_fila in _fila_tarefas_ativa:
-					_tarefas_concluidas_ids[id_fila] = true
-				_indice_tarefa_atual = _fila_tarefas_ativa.size()
-				tarefas_concluidas = tarefas_totais
-				tarefas_concluidas_rodada += tarefas_totais
-				_atualizar_raio_localizador()
-				atualizar_hud()
-				if modo_noturno == ModoNoturno.NENHUM:
-					modo_noturno = ModoNoturno.VIGILIA_DOMESTICA
-				iniciar_evento_terror()
+	if get_tree() != null:
+		var jogador := get_tree().get_first_node_in_group("player")
+		if jogador != null and jogador.has_method("atualizar_efeitos_medicamentos"):
+			jogador.atualizar_efeitos_medicamentos()
+	if environment_noite != null and horario_atual == 2 and environment_noite.has_method("reaplicar_horario_atual"):
+		environment_noite.reaplicar_horario_atual(0.35 if DisplayServer.get_name() != "headless" else 0.0)
 
 	if horario_atual == 0 and not jogo_encerrado and not em_pesadelo and not evento_madrugada_ativo:
 		if not _pensamento_inicial_pendente.is_empty():
@@ -870,7 +836,6 @@ func iniciar_novo_dia() -> void:
 			radio.parar_radio()
 	capturas_sofridas_na_noite = 0
 	ultimo_resumo_game_over.clear()
-	cargas_segunda_chance_restantes = _calcular_cargas_segunda_chance()
 
 	tarefas_concluidas = 0
 	horario_atual = 0
@@ -893,13 +858,10 @@ func iniciar_novo_dia() -> void:
 	resetar_estado_rega()
 	_desativar_ameacas_e_eventos_noite()
 
-	var mult_t: float = 0.0
-	if gerenciador_medicamentos != null:
-		mult_t = gerenciador_medicamentos.obter_modificador("mult_tempo_dia", 0.0)
 	var params: Dictionary = obter_parametros_dificuldade_dia(dia_atual)
 	var mult_dia_endless: float = float(params.get("mult_duracao_dia", 1.0))
 	duracao_vigilia_efetiva = float(params.get("duracao_vigilia", duracao_vigilia_segundos))
-	tempo_dia_restante = maxf(60.0, duracao_dia_segundos * mult_dia_endless * (1.0 + mult_t))
+	tempo_dia_restante = maxf(60.0, duracao_dia_segundos * mult_dia_endless)
 	duracao_dia_efetiva = tempo_dia_restante
 
 	# Reseta a iluminação para DIA e bloqueia a lanterna enquanto estiver claro
@@ -910,16 +872,7 @@ func iniciar_novo_dia() -> void:
 
 	# Reseta e isola objetos de tarefa na cena conforme dia_atual
 	resetar_tarefas_na_cena()
-
-	# Se medicamento raro resolver tarefas imediatamente (bloqueado no Modo História)
-	if modo_jogo != ModoJogo.HISTORIA and gerenciador_medicamentos != null and gerenciador_medicamentos.obter_modificador("resolver_dia_imediato", 0.0) > 0.0:
-		_reconstruir_fila_tarefas_dia()
-		for id_fila in _fila_tarefas_ativa:
-			_tarefas_concluidas_ids[id_fila] = true
-		_indice_tarefa_atual = _fila_tarefas_ativa.size()
-		tarefas_concluidas = tarefas_totais
-	else:
-		_reconstruir_fila_tarefas_dia()
+	_reconstruir_fila_tarefas_dia()
 
 	var _sandbox_interativo := (
 		esta_em_modo_debug()
@@ -966,7 +919,6 @@ func iniciar_novo_dia() -> void:
 	_atualizar_raio_localizador()
 	call_deferred("_sincronizar_tarefas_e_raio_pos_ready")
 	atualizar_hud()
-	protecao_captura_alterada.emit(cargas_segunda_chance_restantes > 0)
 	tempo_dia_atualizado.emit(tempo_dia_restante, duracao_dia_efetiva, horario_atual)
 	print("--- DIA %d INICIADO ---" % dia_atual)
 	dia_iniciado.emit(dia_atual)
@@ -2077,6 +2029,8 @@ func disparar_game_over(_monstro: Node3D = null) -> Dictionary:
 
 func reiniciar_rodada_endless() -> void:
 	jogo_encerrado = false
+	if gerenciador_medicamentos != null:
+		gerenciador_medicamentos.resetar_historico_tolerancia()
 	GameManager.definir_modo_jogo(ModoJogo.ENDLESS)
 	if get_tree() != null:
 		get_tree().paused = false
@@ -2374,6 +2328,8 @@ func _voltar_ao_menu_principal_fim_demo(layer: CanvasLayer = null) -> void:
 	_tela_fim_demo_layer = null
 	_encerramento_demo_em_andamento = false
 	jogo_encerrado = false
+	if gerenciador_medicamentos != null:
+		gerenciador_medicamentos.resetar_historico_tolerancia()
 	if tree == null:
 		return
 	Engine.time_scale = 1.0

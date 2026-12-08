@@ -292,7 +292,7 @@ func _atualizar_status_fazenda() -> void:
 	var totais: int = 3
 	var texto_periodo: String = "DIURNO"
 	var texto_hora: String = "06:00"
-	var protecao_ativa: bool = false
+	var resumo_dose: String = "Nenhuma"
 
 	if gerente != null:
 		dia = gerente.dia_atual
@@ -300,8 +300,8 @@ func _atualizar_status_fazenda() -> void:
 		totais = gerente.tarefas_totais
 		if gerente.has_method("obter_hora_formatada"):
 			texto_hora = gerente.obter_hora_formatada()
-		if gerente.has_method("possui_protecao_captura_ativa"):
-			protecao_ativa = gerente.possui_protecao_captura_ativa()
+		if gerente.gerenciador_medicamentos != null and gerente.gerenciador_medicamentos.has_method("obter_resumo_dose_atual"):
+			resumo_dose = gerente.gerenciador_medicamentos.obter_resumo_dose_atual()
 		match gerente.horario_atual:
 			0:
 				texto_periodo = "DIURNO"
@@ -317,7 +317,7 @@ func _atualizar_status_fazenda() -> void:
 		label_status_tarefas.text = "%s  |  TAREFAS: %d / %d" % [nome_modo, concluidas, totais]
 
 	if label_resumo_diario != null:
-		var linha_pilula: String = "Proteção: Drágea de 2ª Chance ativa" if protecao_ativa else "Proteção: Sem 2ª chance (1ª captura fatal)"
+		var linha_pilula: String = "Dose de hoje: %s" % resumo_dose
 		label_resumo_diario.text = (
 			"DIA %d  •  %s (%s)\n%s\nTarefas concluídas: %d / %d\n%s"
 			% [dia, texto_periodo, texto_hora, nome_modo, concluidas, totais, linha_pilula]

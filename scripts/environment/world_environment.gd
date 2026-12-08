@@ -90,6 +90,10 @@ func mudar_horario(estado: int, duracao_transicao: float = 0.0) -> void:
 	horario_mudou.emit(estado)
 
 
+func reaplicar_horario_atual(duracao_transicao: float = 0.0) -> void:
+	mudar_horario(estado_atual, duracao_transicao)
+
+
 func _obter_config_horario(estado: int) -> Dictionary:
 	match estado:
 		EstadoDia.DIA:
@@ -144,15 +148,20 @@ func _obter_config_horario(estado: int) -> Dictionary:
 				"ground_bottom": Color("#382822")
 			}
 		EstadoDia.NOITE:
+			var escuridao: float = 0.0
+			if GameManager.instance != null and ("gerenciador_medicamentos" in GameManager.instance) and GameManager.instance.gerenciador_medicamentos != null:
+				escuridao = clampf(float(GameManager.instance.gerenciador_medicamentos.obter_modificador("escuridao_noite", 0.0)), 0.0, 0.90)
+			var fator_luz := 1.0 - (escuridao * 0.65)
+			var fator_neblina := 1.0 + (escuridao * 1.10)
 			return {
 				"light_rot": Vector3(-35, -45, 0),
 				"light_color": Color("#7c9bc9"),
-				"light_energy": 0.62,
-				"bg_energy": 0.60,
+				"light_energy": 0.62 * fator_luz,
+				"bg_energy": 0.60 * fator_luz,
 				"ambient_color": Color("#3f5880"),
-				"ambient_energy": 0.72,
+				"ambient_energy": 0.72 * fator_luz,
 				"fog_color": Color("#2a3c59"),
-				"fog_density": 0.014,
+				"fog_density": 0.014 * fator_neblina,
 				"contrast": 1.06,
 				"saturation": 0.88,
 				"sky_top": Color("#080d18"),

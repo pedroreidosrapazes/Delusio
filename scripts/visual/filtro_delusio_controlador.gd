@@ -21,6 +21,8 @@ var _ultimo_nivel_tensao: float = -1.0
 var _ultimo_peso_noite: float = -1.0
 var _ultimo_niveis_cor: float = -1.0
 var _ultimo_desfoque: float = -1.0
+var _forca_vinheta_atual: float = 0.42
+var _ultimo_forca_vinheta: float = -1.0
 
 
 func _ready() -> void:
@@ -89,13 +91,22 @@ func calcular_tensao_silhueta() -> float:
 	return 0.0
 
 
+func calcular_distorcao_medicamentos() -> float:
+	var gerente := GameManager.instance
+	if gerente != null and ("gerenciador_medicamentos" in gerente) and gerente.gerenciador_medicamentos != null:
+		return clampf(float(gerente.gerenciador_medicamentos.obter_modificador("distorcao_visual", 0.0)), 0.0, 1.0)
+	return 0.0
+
+
 func _process(delta: float) -> void:
+	var distorcao_med := calcular_distorcao_medicamentos()
 	if get_tree() == null or not get_tree().paused:
 		_impulso_tensao = move_toward(_impulso_tensao, 0.0, delta * 0.28)
 		var tensao_silhueta := calcular_tensao_silhueta()
-		var tensao_alvo := clampf(_tensao_base_horario + _impulso_tensao + tensao_silhueta, 0.0, 1.0)
+		var tensao_alvo := clampf(_tensao_base_horario + _impulso_tensao + tensao_silhueta + distorcao_med * 0.55, 0.0, 1.0)
 		nivel_tensao_atual = move_toward(nivel_tensao_atual, tensao_alvo, delta * 1.5)
 		peso_noite_atual = move_toward(peso_noite_atual, _peso_noite_alvo, delta * 0.8)
+	_forca_vinheta_atual = 0.42 + distorcao_med * 0.45
 	desfoque_fundo_atual = move_toward(desfoque_fundo_atual, _desfoque_fundo_alvo, delta * 3.5)
 	_atualizar_uniformes_shader()
 
@@ -115,3 +126,6 @@ func _atualizar_uniformes_shader() -> void:
 	if not is_equal_approx(desfoque_fundo_atual, _ultimo_desfoque):
 		_ultimo_desfoque = desfoque_fundo_atual
 		_material_filtro.set_shader_parameter("desfoque_fundo", desfoque_fundo_atual)
+	if not is_equal_approx(_forca_vinheta_atual, _ultimo_forca_vinheta):
+		_ultimo_forca_vinheta = _forca_vinheta_atual
+		_material_filtro.set_shader_parameter("forca_vinheta", _forca_vinheta_atual)

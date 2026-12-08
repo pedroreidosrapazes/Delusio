@@ -561,6 +561,7 @@ func emitir_som(raio: float, tipo: String = "generico") -> void:
 	var gerente := GameManager.instance
 	if gerente != null and ("gerenciador_medicamentos" in gerente) and gerente.gerenciador_medicamentos != null:
 		mult_ruido += float(gerente.gerenciador_medicamentos.obter_modificador("ruido_movimento", 0.0))
+	mult_ruido = maxf(0.35, mult_ruido)
 	var raio_final := maxf(0.0, raio * mult_ruido)
 	var pos := global_position if is_inside_tree() else position
 	som_emitido.emit(pos, raio_final, tipo)
@@ -810,12 +811,23 @@ func _ao_rondante_atordoado(_duracao: float) -> void:
 func _aplicar_configuracao_lanterna() -> void:
 	if luz_lanterna == null:
 		return
+	var mult_alc: float = 0.0
+	var gerente := GameManager.instance
+	if gerente != null and ("gerenciador_medicamentos" in gerente) and gerente.gerenciador_medicamentos != null:
+		mult_alc = float(gerente.gerenciador_medicamentos.obter_modificador("mult_alcance_lanterna", 0.0))
+	var fator_alc := clampf(1.0 + mult_alc, 0.5, 1.8)
+	var fator_energia := clampf(1.0 + mult_alc * 0.8, 0.6, 1.8)
 	luz_lanterna.light_color = COR_LANTERNA_PADRAO
-	luz_lanterna.light_energy = _energia_base_lanterna * clampf(fator_interferencia_lanterna_externo, 0.0, 1.5)
-	luz_lanterna.spot_range = ALCANCE_LANTERNA_PADRAO
+	luz_lanterna.light_energy = _energia_base_lanterna * fator_energia * clampf(fator_interferencia_lanterna_externo, 0.0, 1.5)
+	luz_lanterna.spot_range = ALCANCE_LANTERNA_PADRAO * fator_alc
 	luz_lanterna.spot_angle = ANGULO_LANTERNA_PADRAO
 	luz_lanterna.spot_attenuation = ATENUACAO_DISTANCIA_LANTERNA
 	luz_lanterna.spot_angle_attenuation = ATENUACAO_ANGULO_LANTERNA
+
+
+func atualizar_efeitos_medicamentos() -> void:
+	_aplicar_configuracao_lanterna()
+	_atualizar_aparencia_lanterna()
 
 
 func _atualizar_aparencia_lanterna() -> void:
@@ -1623,7 +1635,12 @@ func _processar_zoom_e_shake_camera(delta: float) -> void:
 		if _fov_externo_override > 0.0:
 			camera.fov = lerpf(camera.fov, clampf(_fov_externo_override, 35.0, 110.0), clampf(delta * 10.0, 0.0, 1.0))
 		else:
-			camera.fov = _fov_base_camera - (3.0 * _zoom_interacao_atual)
+			var offset_fov_pilula: float = 0.0
+			var gerente_fov := GameManager.instance
+			if gerente_fov != null and ("gerenciador_medicamentos" in gerente_fov) and gerente_fov.gerenciador_medicamentos != null:
+				offset_fov_pilula = float(gerente_fov.gerenciador_medicamentos.obter_modificador("offset_fov", 0.0))
+			var alvo_fov := clampf(_fov_base_camera + offset_fov_pilula - (3.0 * _zoom_interacao_atual), 48.0, 98.0)
+			camera.fov = lerpf(camera.fov, alvo_fov, clampf(delta * 6.0, 0.0, 1.0))
 
 	if _shake_restante > 0.0:
 		_shake_restante = maxf(0.0, _shake_restante - delta)
@@ -1736,8 +1753,12 @@ func _physics_process(delta: float) -> void:
 
 	var esta_correndo := Input.is_action_pressed("run")
 	var vel_base := velocidade_correr if esta_correndo else velocidade_andar
+	var mult_med_vel: float = 1.0
+	var gerente_vel := GameManager.instance
+	if gerente_vel != null and ("gerenciador_medicamentos" in gerente_vel) and gerente_vel.gerenciador_medicamentos != null:
+		mult_med_vel = clampf(1.0 + float(gerente_vel.gerenciador_medicamentos.obter_modificador("mult_vel_movimento", 0.0)), 0.55, 1.55)
 	var mult_dbg := debug_multiplicador_velocidade if _pode_usar_debug_livre() else 1.0
-	var vel_atual := vel_base * mult_dbg
+	var vel_atual := vel_base * mult_med_vel * mult_dbg
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var mag_mov := clampf(input_dir.length(), 0.0, 1.0)
