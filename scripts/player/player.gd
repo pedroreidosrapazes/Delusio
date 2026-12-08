@@ -111,6 +111,7 @@ var tempo_balanco: float = 0.0
 var posicao_original_camera: Vector3
 var _bob_camera_offset: Vector3 = Vector3.ZERO
 var _fov_base_camera: float = 75.0
+var _fov_externo_override: float = -1.0
 var _zoom_interacao_alvo: float = 0.0
 var _zoom_interacao_atual: float = 0.0
 var _shake_restante: float = 0.0
@@ -1036,6 +1037,12 @@ func definir_zoom_interacao(fator: float) -> void:
 	_zoom_interacao_alvo = clampf(fator, 0.0, 1.0)
 
 
+func definir_fov_externo(fov: float = -1.0) -> void:
+	_fov_externo_override = fov
+	if camera != null and fov > 0.0:
+		camera.fov = clampf(fov, 35.0, 110.0)
+
+
 func definir_esforco_segurar(ativo: bool, progresso: float = 0.0) -> void:
 	var sway: Node3D = _garantir_ferramenta_sway()
 	if sway != null and sway.has_method("definir_esforco_segurar"):
@@ -1173,6 +1180,7 @@ func limpar_estado_itens_dia() -> void:
 	if esta_escondido():
 		sair_esconderijo()
 	definir_zoom_interacao(0.0)
+	definir_fov_externo(-1.0)
 	definir_esforco_segurar(false)
 	_shake_restante = 0.0
 	_shake_intensidade = 0.0
@@ -1612,7 +1620,10 @@ func _processar_zoom_e_shake_camera(delta: float) -> void:
 		_zoom_interacao_atual = lerpf(_zoom_interacao_atual, _zoom_interacao_alvo, clampf(delta * 10.0, 0.0, 1.0))
 		if absf(_zoom_interacao_atual - _zoom_interacao_alvo) < 0.002 and is_zero_approx(_zoom_interacao_alvo):
 			_zoom_interacao_atual = 0.0
-		camera.fov = _fov_base_camera - (3.0 * _zoom_interacao_atual)
+		if _fov_externo_override > 0.0:
+			camera.fov = lerpf(camera.fov, clampf(_fov_externo_override, 35.0, 110.0), clampf(delta * 10.0, 0.0, 1.0))
+		else:
+			camera.fov = _fov_base_camera - (3.0 * _zoom_interacao_atual)
 
 	if _shake_restante > 0.0:
 		_shake_restante = maxf(0.0, _shake_restante - delta)

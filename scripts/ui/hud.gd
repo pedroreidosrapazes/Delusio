@@ -1671,6 +1671,10 @@ func _ocultar_hotbar() -> void:
 
 
 func _on_tarefas_atualizadas(_concluidas: int, _totais: int, mensagem: String) -> void:
+	var em_m2 := GameManager.instance != null and GameManager.instance.evento_madrugada_dia2_ativo
+	if em_m2:
+		definir_modo_madrugada2_minimalista(true)
+		return
 	if label_tarefas and mensagem != _ultimo_texto_tarefas:
 		_ultimo_texto_tarefas = mensagem
 		label_tarefas.text = mensagem
@@ -1679,6 +1683,9 @@ func _on_tarefas_atualizadas(_concluidas: int, _totais: int, mensagem: String) -
 
 
 func _on_status_temporario(mensagem: String) -> void:
+	if GameManager.instance != null and GameManager.instance.evento_madrugada_dia2_ativo:
+		definir_modo_madrugada2_minimalista(true)
+		return
 	if label_tarefas and mensagem != _ultimo_texto_tarefas:
 		_ultimo_texto_tarefas = mensagem
 		label_tarefas.text = mensagem
@@ -1845,7 +1852,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_painel_debug.fechar()
 			GameManager.instance.debug_disparar_madrugada_1()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F8 and GameManager.instance and _eventos_debug_narrativos_ativos():
+		elif event.keycode == KEY_F8 and GameManager.instance and (_eventos_debug_narrativos_ativos() or _atalhos_debug_ativos() or OS.is_debug_build()):
 			if _painel_debug != null and _painel_debug.visible:
 				_painel_debug.fechar()
 			GameManager.instance.debug_disparar_madrugada_2()
@@ -1857,14 +1864,37 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+func definir_modo_madrugada2_minimalista(ativo: bool) -> void:
+	if ativo:
+		if label_tarefas != null:
+			label_tarefas.text = ""
+			label_tarefas.visible = false
+		_ultimo_texto_tarefas = ""
+		if _label_dica_lista_tarefas != null:
+			_label_dica_lista_tarefas.visible = false
+		if _painel_lista_tarefas != null and _painel_lista_tarefas.esta_aberta():
+			_painel_lista_tarefas.fechar()
+		definir_alerta_urgente_madrugada("", false)
+	else:
+		var bloquear_ui := GameManager.instance != null and (GameManager.instance.em_pesadelo or GameManager.instance.jogo_encerrado)
+		if not bloquear_ui:
+			if label_tarefas != null:
+				label_tarefas.visible = true
+			if _label_dica_lista_tarefas != null:
+				_label_dica_lista_tarefas.visible = caderno_habilitado
+
+
 func definir_alerta_urgente_madrugada(texto: String, ativo: bool) -> void:
 	if _tween_alerta_urgente != null and _tween_alerta_urgente.is_valid():
 		_tween_alerta_urgente.kill()
 		_tween_alerta_urgente = null
 
-	if not ativo or texto.is_empty():
+	var em_m2 := GameManager.instance != null and GameManager.instance.evento_madrugada_dia2_ativo
+	if em_m2 or not ativo or texto.is_empty():
 		if _painel_alerta_urgente != null:
 			_painel_alerta_urgente.visible = false
+		if _label_alerta_urgente != null:
+			_label_alerta_urgente.text = ""
 		return
 
 	_garantir_alerta_urgente_madrugada()

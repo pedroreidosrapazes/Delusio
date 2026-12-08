@@ -17,11 +17,26 @@ func _ready() -> void:
 	mudar_horario(EstadoDia.DIA)
 
 
+func _garantir_sky_material(env: Environment) -> ProceduralSkyMaterial:
+	if env == null:
+		return null
+	if env.sky == null:
+		env.sky = Sky.new()
+	var mat := env.sky.sky_material as ProceduralSkyMaterial
+	if mat == null:
+		mat = ProceduralSkyMaterial.new()
+		env.sky.sky_material = mat
+	env.background_mode = Environment.BG_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	return mat
+
+
 func mudar_horario(estado: int, duracao_transicao: float = 0.0) -> void:
 	if environment == null:
 		return
 
 	var env := environment
+	var sky_mat := _garantir_sky_material(env)
 	env.fog_enabled = true
 	env.adjustment_enabled = true
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
@@ -48,6 +63,11 @@ func mudar_horario(estado: int, duracao_transicao: float = 0.0) -> void:
 		_tween_transicao.tween_property(env, "fog_density", config["fog_density"], duracao_transicao)
 		_tween_transicao.tween_property(env, "adjustment_contrast", config["contrast"], duracao_transicao)
 		_tween_transicao.tween_property(env, "adjustment_saturation", config["saturation"], duracao_transicao)
+		if sky_mat != null:
+			_tween_transicao.tween_property(sky_mat, "sky_top_color", config["sky_top"], duracao_transicao)
+			_tween_transicao.tween_property(sky_mat, "sky_horizon_color", config["sky_horizon"], duracao_transicao)
+			_tween_transicao.tween_property(sky_mat, "ground_horizon_color", config["ground_horizon"], duracao_transicao)
+			_tween_transicao.tween_property(sky_mat, "ground_bottom_color", config["ground_bottom"], duracao_transicao)
 	else:
 		if directional_light:
 			directional_light.rotation_degrees = config["light_rot"]
@@ -61,6 +81,11 @@ func mudar_horario(estado: int, duracao_transicao: float = 0.0) -> void:
 		env.fog_density = config["fog_density"]
 		env.adjustment_contrast = config["contrast"]
 		env.adjustment_saturation = config["saturation"]
+		if sky_mat != null:
+			sky_mat.sky_top_color = config["sky_top"]
+			sky_mat.sky_horizon_color = config["sky_horizon"]
+			sky_mat.ground_horizon_color = config["ground_horizon"]
+			sky_mat.ground_bottom_color = config["ground_bottom"]
 
 	horario_mudou.emit(estado)
 
@@ -79,7 +104,11 @@ func _obter_config_horario(estado: int) -> Dictionary:
 					"fog_color": Color("#99a3ae"),
 					"fog_density": 0.0115,
 					"contrast": 1.07,
-					"saturation": 0.76
+					"saturation": 0.76,
+					"sky_top": Color("#5d6a78"),
+					"sky_horizon": Color("#9ca6b0"),
+					"ground_horizon": Color("#6e7680"),
+					"ground_bottom": Color("#30363d")
 				}
 			return {
 				"light_rot": Vector3(-58, -45, 0),
@@ -91,20 +120,28 @@ func _obter_config_horario(estado: int) -> Dictionary:
 				"fog_color": Color("#c4b49b"),
 				"fog_density": 0.0045,
 				"contrast": 1.05,
-				"saturation": 1.04
+				"saturation": 1.04,
+				"sky_top": Color("#5b84b1"),
+				"sky_horizon": Color("#d8cbb2"),
+				"ground_horizon": Color("#8f7e64"),
+				"ground_bottom": Color("#383228")
 			}
 		EstadoDia.TARDE:
 			return {
-				"light_rot": Vector3(-22, -110, 0),
-				"light_color": Color("#f09a59"),
-				"light_energy": 0.92,
-				"bg_energy": 0.85,
-				"ambient_color": Color("#c9865b"),
-				"ambient_energy": 0.75,
-				"fog_color": Color("#9c6b4e"),
-				"fog_density": 0.009,
-				"contrast": 1.06,
-				"saturation": 0.96
+				"light_rot": Vector3(-16, -120, 0),
+				"light_color": Color("ff9e58"),
+				"light_energy": 0.9,
+				"bg_energy": 0.75,
+				"ambient_color": Color("d97b45"),
+				"ambient_energy": 0.58,
+				"fog_color": Color("c97346"),
+				"fog_density": 0.014,
+				"contrast": 1.05,
+				"saturation": 1.0,
+				"sky_top": Color("#5c4a47"),
+				"sky_horizon": Color("#e08952"),
+				"ground_horizon": Color("#8f5b42"),
+				"ground_bottom": Color("#382822")
 			}
 		EstadoDia.NOITE:
 			return {
@@ -117,7 +154,11 @@ func _obter_config_horario(estado: int) -> Dictionary:
 				"fog_color": Color("#2a3c59"),
 				"fog_density": 0.014,
 				"contrast": 1.06,
-				"saturation": 0.88
+				"saturation": 0.88,
+				"sky_top": Color("#080d18"),
+				"sky_horizon": Color("#1b2b44"),
+				"ground_horizon": Color("#101928"),
+				"ground_bottom": Color("#05080f")
 			}
 		_:
 			return _obter_config_horario(EstadoDia.DIA)

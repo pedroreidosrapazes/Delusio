@@ -439,6 +439,11 @@ func _on_botao_menu_principal_pressed() -> void:
 				caminho_final = alt
 				break
 
+	if GameManager.instance != null and GameManager.instance.controlador_madrugada_dia2 != null:
+		if GameManager.instance.controlador_madrugada_dia2.has_method("cancelar_ou_resetar"):
+			GameManager.instance.controlador_madrugada_dia2.cancelar_ou_resetar()
+		elif GameManager.instance.controlador_madrugada_dia2.has_method("restaurar_casa_se_oculta"):
+			GameManager.instance.controlador_madrugada_dia2.restaurar_casa_se_oculta()
 	if ResourceLoader.exists(caminho_final):
 		get_tree().change_scene_to_file(caminho_final)
 	else:

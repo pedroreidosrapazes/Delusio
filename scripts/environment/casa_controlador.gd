@@ -32,6 +32,10 @@ var _tempo_flicker: float = 0.0
 var queda_energia_ativa: bool = false
 var jogador_dentro_casa: bool = false
 var _zona_interna: Area3D = null
+var _casa_desaparecida_madrugada: bool = false
+var _cache_colisoes_shapes_casa: Dictionary = {}
+var _cache_colisoes_objetos_casa: Dictionary = {}
+var _cache_areas_casa: Dictionary = {}
 
 
 func _ready() -> void:
@@ -83,6 +87,73 @@ func obter_luzes_internas() -> Array[OmniLight3D]:
 
 func obter_energia_base_luzes() -> float:
 	return _energia_base_luzes
+
+
+func definir_desaparecida_madrugada(sumida: bool) -> void:
+	if sumida == _casa_desaparecida_madrugada and (sumida != visible):
+		if sumida and process_mode == Node.PROCESS_MODE_DISABLED:
+			return
+		elif not sumida and process_mode != Node.PROCESS_MODE_DISABLED:
+			return
+
+	_casa_desaparecida_madrugada = sumida
+	if sumida:
+		visible = false
+		jogador_dentro_casa = false
+		set_process(false)
+		for luz in _luzes_internas:
+			if luz != null and is_instance_valid(luz):
+				luz.visible = false
+		for area_desc in find_children("*", "Area3D", true, false):
+			var area := area_desc as Area3D
+			if area != null:
+				_cache_areas_casa[area] = {"monitoring": area.monitoring, "monitorable": area.monitorable}
+				area.monitoring = false
+				area.monitorable = false
+		for col_desc in find_children("*", "CollisionShape3D", true, false):
+			var cs := col_desc as CollisionShape3D
+			if cs != null:
+				_cache_colisoes_shapes_casa[cs] = cs.disabled
+				cs.disabled = true
+		for poly_desc in find_children("*", "CollisionPolygon3D", true, false):
+			var cp := poly_desc as CollisionPolygon3D
+			if cp != null:
+				_cache_colisoes_shapes_casa[cp] = cp.disabled
+				cp.disabled = true
+		for obj_desc in find_children("*", "CollisionObject3D", true, false):
+			var co := obj_desc as CollisionObject3D
+			if co != null:
+				_cache_colisoes_objetos_casa[co] = {"layer": co.collision_layer, "mask": co.collision_mask}
+				co.collision_layer = 0
+				co.collision_mask = 0
+		process_mode = Node.PROCESS_MODE_DISABLED
+	else:
+		process_mode = Node.PROCESS_MODE_INHERIT
+		visible = true
+		for no_shape in _cache_colisoes_shapes_casa.keys():
+			if no_shape != null and is_instance_valid(no_shape) and ("disabled" in no_shape):
+				no_shape.set("disabled", bool(_cache_colisoes_shapes_casa[no_shape]))
+		_cache_colisoes_shapes_casa.clear()
+		for obj_col in _cache_colisoes_objetos_casa.keys():
+			if obj_col != null and is_instance_valid(obj_col):
+				var cfg: Dictionary = _cache_colisoes_objetos_casa[obj_col]
+				(obj_col as CollisionObject3D).collision_layer = int(cfg.get("layer", 1))
+				(obj_col as CollisionObject3D).collision_mask = int(cfg.get("mask", 1))
+		_cache_colisoes_objetos_casa.clear()
+		for area_no in _cache_areas_casa.keys():
+			if area_no != null and is_instance_valid(area_no):
+				var cfg_a: Dictionary = _cache_areas_casa[area_no]
+				(area_no as Area3D).monitoring = bool(cfg_a.get("monitoring", true))
+				(area_no as Area3D).monitorable = bool(cfg_a.get("monitorable", true))
+		_cache_areas_casa.clear()
+		for luz in _luzes_internas:
+			if luz != null and is_instance_valid(luz):
+				luz.visible = true
+		atualizar_iluminacao_horario(_horario_atual)
+
+
+func esta_desaparecida_madrugada() -> bool:
+	return _casa_desaparecida_madrugada
 
 
 func atualizar_iluminacao_horario(estado: int) -> void:

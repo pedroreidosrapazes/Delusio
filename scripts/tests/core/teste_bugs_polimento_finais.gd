@@ -46,10 +46,11 @@ func _executar() -> void:
 	_testar_bug3_lanterna_dia2(gerente, player, hud)
 	_testar_bug4_itens_mao(player)
 	_testar_bug7_dialogos_janela_dia2(gerente, player, hud)
-	_testar_bug8_madrugada2_dialogos(gerente, ctrl_m2, hud)
+	_testar_climax_madrugada2_fim_demo(gerente, player, casa, ctrl_m2, hud)
+	_testar_ps1_e_tarde_laranja(mundo, hud)
 
 	if _falhas.is_empty():
-		print("OK: Todos os testes das correções finais passaram (%d verificações)." % 7)
+		print("OK: Todos os testes das correções finais passaram (%d verificações)." % 8)
 		quit(0)
 	else:
 		push_error("ERRO: %d falha(s) no teste de correções finais." % _falhas.size())
@@ -155,22 +156,140 @@ func _testar_bug7_dialogos_janela_dia2(gerente: GameManager, player: Player, hud
 	_verificar(hud._texto_pensamento_atual == "Pronto, a janela está fechada. Menos um lugar aberto para a noite.", "Pensamento ao pregar janela deve corresponder ao texto esperado.")
 
 
-func _testar_bug8_madrugada2_dialogos(gerente: GameManager, ctrl_m2: ControladorMadrugadaDia2, hud: Node) -> void:
+func _testar_climax_madrugada2_fim_demo(gerente: GameManager, player: Player, casa: CasaControlador, ctrl_m2: ControladorMadrugadaDia2, hud: Node) -> void:
 	gerente.mostrar_pensamento("Deve ter sido só o vento forte da madrugada que empurrou o trinco.", 4.0)
 	ctrl_m2.iniciar_sequencia(true)
+	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.ACORDOU_QUARTO, "Madrugada 2 deve iniciar em ACORDOU_QUARTO.")
 	_verificar(hud._fila_pensamentos.is_empty(), "Madrugada 2 deve limpar fila de pensamentos da Madrugada 1.")
 	_verificar(hud._texto_pensamento_atual == "", "Pensamento antigo da Madrugada 1 não pode vazar ao iniciar Madrugada 2.")
+	_verificar(ctrl_m2._monstro_pivot != null and not ctrl_m2._monstro_pivot.visible, "Monstro deve iniciar invisível dentro da casa.")
+	_verificar(ctrl_m2._monstro_pivot != null and ctrl_m2._monstro_pivot.process_mode == Node.PROCESS_MODE_DISABLED, "Monstro deve iniciar com PROCESS_MODE_DISABLED dentro da casa.")
+	_verificar(ctrl_m2._modelo_monstro_pivot != null and ctrl_m2._modelo_monstro_pivot.get_node_or_null("ModeloMonstroSolDia2") != null, "Monstro da Madrugada 2 deve usar ModeloMonstroSolDia2 (cabeça de sol).")
+	_verificar(absf(ctrl_m2.altura_monstro_normalizada - 2.45) < 0.1, "Altura normalizada do monstro deve ser ~2.45m (atual %.2f)." % ctrl_m2.altura_monstro_normalizada)
+	if ctrl_m2._animador_monstro != null:
+		for anim_req in [&"Idle_Twitch", &"Walk", &"Jumpscare"]:
+			_verificar(ctrl_m2._animador_monstro.has_animation(anim_req), "Animação obrigatória ausente no monstro cabeça de sol: %s" % str(anim_req))
+	if hud.label_tarefas != null:
+		_verificar(not hud.label_tarefas.visible and hud.label_tarefas.text == "", "HUD deve ocultar LabelTarefas durante toda a Madrugada 2.")
+	_verificar(hud.obter_texto_alerta_urgente_madrugada() == "", "Não deve exibir banner vermelho de alerta na Madrugada 2.")
+	_verificar(ctrl_m2._luz_brasa_entrada != null and ctrl_m2._luz_brasa_entrada.visible, "Luz fraca de brasa perto da entrada deve guiar o retorno na neblina.")
 
-	ctrl_m2.tempo_na_etapa = 5.0
+	ctrl_m2.tempo_na_etapa = 1.5
 	ctrl_m2._processar_acordou_quarto(0.016)
-	_verificar(hud._texto_pensamento_atual == "A armadilha disparou... Tem alguma coisa lá fora no quintal.", "Pensamento ao acordar na Madrugada 2 incorreto.")
-	_verificar(not ("varanda" in hud._texto_pensamento_atual.to_lower()), "Texto da Madrugada 2 não pode mencionar varanda.")
+	_verificar(hud._texto_pensamento_atual == "A armadilha disparou lá fora...", "Pensamento ao acordar na Madrugada 2 deve ser 'A armadilha disparou lá fora...'.")
 
-	ctrl_m2._iniciar_encontro_quintal()
-	var alerta := hud.get_node_or_null("LabelAlertaUrgenteMadrugada") as Label
-	if alerta == null and "_label_alerta_madrugada" in hud:
-		alerta = hud._label_alerta_madrugada
-	if alerta != null:
-		_verificar(alerta.text == "NÃO TIRE OS OLHOS DELE.", "Alerta no quintal da Madrugada 2 deve ser 'NÃO TIRE OS OLHOS DELE.'.")
-	ctrl_m2._executar_salto_monstro(ctrl_m2.SALTO_APROXIMACAO_QUINTAL)
-	_verificar(hud._texto_pensamento_atual == "Cada vez que a luz pisca... ele está mais perto!", "Pensamento após salto da criatura na Madrugada 2 deve substituir o anterior sem encavalar.")
+	# Etapa 2: sair no quintal -> AVISTOU_MONSTRO_QUINTAL
+	player.global_position = Vector3(28.0, 0.62, 13.0)
+	ctrl_m2._processar_acordou_quarto(0.016)
+	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.AVISTOU_MONSTRO_QUINTAL, "Sair no quintal deve avançar para AVISTOU_MONSTRO_QUINTAL.")
+	_verificar(ctrl_m2._monstro_pivot.visible and ctrl_m2._monstro_pivot.process_mode == Node.PROCESS_MODE_INHERIT, "Ao sair no quintal, monstro deve ficar visível e ativo.")
+	if ctrl_m2._animador_monstro != null:
+		_verificar(ctrl_m2._animador_monstro.current_animation == &"Idle_Twitch", "No quintal, monstro cabeça de sol deve tocar Idle_Twitch.")
+
+	# Olhar diretamente para o monstro por >= 0.45s -> pensamento sutil e avanço
+	var dir_m := (ctrl_m2._monstro_pivot.global_position - player.global_position)
+	dir_m.y = 0.0
+	player.rotation.y = atan2(-dir_m.x, -dir_m.z)
+	player.rotacao_x_camera = 0.0
+	if player.camera != null:
+		player.camera.rotation = Vector3.ZERO
+	ctrl_m2._processar_avistou_monstro_quintal(0.55)
+	_verificar(ctrl_m2.viu_monstro, "Olhar para o monstro no quintal deve ativar viu_monstro.")
+	_verificar(hud._texto_pensamento_atual == "Preciso entrar... trancar a porta!", "Pensamento ao avistar monstro deve ser 'Preciso entrar... trancar a porta!'.")
+
+	# Etapa 3: voltar para dentro da casa -> ARROMBANDO_ENTRADA (porta quarto entreaberta + guia esconderijo)
+	player.global_position = Vector3(28.5, 0.62, 8.2)
+	ctrl_m2._processar_avistou_monstro_quintal(0.016)
+	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.ARROMBANDO_ENTRADA, "Voltar para casa deve iniciar ARROMBANDO_ENTRADA.")
+	_verificar(ctrl_m2._luz_fresta_esconderijo != null and ctrl_m2._luz_fresta_esconderijo.visible, "Feixe sutil de luz fria no esconderijo do quarto deve ficar ativo.")
+	var porta_quarto := ctrl_m2._obter_porta_quarto()
+	if porta_quarto != null:
+		_verificar(bool(porta_quarto.get("esta_aberta")), "Porta do quarto deve ficar entreaberta para guiar até o esconderijo.")
+	ctrl_m2.tempo_na_etapa = 0.65
+	ctrl_m2._processar_arrombando_entrada(0.016)
+	_verificar(hud._texto_pensamento_atual == "Não dá para segurar a porta... preciso me esconder!", "Pensamento no arrombamento deve ser 'Não dá para segurar a porta... preciso me esconder!'.")
+
+	# Etapa 4: porta arrombada -> BUSCA_NO_QUARTO (zero texto na tela + esconderijo reduz FOV e apaga lanterna)
+	ctrl_m2.tempo_na_etapa = 3.1
+	ctrl_m2._processar_arrombando_entrada(0.016)
+	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.BUSCA_NO_QUARTO, "Após arrombamento, deve iniciar BUSCA_NO_QUARTO.")
+	_verificar(hud._texto_pensamento_atual == "", "Durante a busca no quarto não deve haver texto na tela.")
+	_verificar(hud.obter_texto_alerta_urgente_madrugada() == "", "Não deve exibir alerta vermelho na busca do quarto.")
+	if hud.label_tarefas != null:
+		_verificar(not hud.label_tarefas.visible, "LabelTarefas deve permanecer oculta na busca no quarto.")
+
+	player.global_position = Vector3(25.32, 0.62, 4.05)
+	for _i in range(6):
+		ctrl_m2._processar_busca_no_quarto(0.25)
+	_verificar(ctrl_m2.jogador_escondido, "Entrar na ZonaEsconderijoMadrugada deve marcar jogador_escondido.")
+	_verificar(ctrl_m2.rangido_esconderijo_tocado, "Passar perto do esconderijo deve tocar som espacial sutil.")
+	_verificar(not player.esta_com_lanterna_acesa(), "Ao entrar no esconderijo, lanterna deve apagar suavemente.")
+	_verificar(ctrl_m2._fov_esconderijo_atual < 68.0 and player._fov_externo_override < 68.0, "FOV no esconderijo deve reduzir gradualmente de 75 em direção a 64.")
+	_verificar(ctrl_m2._audio_respiracao_contida != null and ctrl_m2._audio_respiracao_contida.stream != null, "AudioStreamPlayer de respiração contida deve estar configurado.")
+
+	# Avança inspeção silenciosa do monstro até CAPTURA_FIM_DEMO
+	ctrl_m2._monstro_pivot.global_position = ControladorMadrugadaDia2.POS_QUARTO_INSPECAO
+	ctrl_m2._indice_waypoint = ctrl_m2._waypoints_busca.size()
+	ctrl_m2._subetapa_busca = 1
+	ctrl_m2._timer_inspecao_busca = 0.90
+	ctrl_m2._processar_busca_no_quarto(0.016)
+	_verificar(ctrl_m2._subetapa_busca == 2, "Ao chegar no quarto, monstro deve iniciar giro lento para o esconderijo.")
+	ctrl_m2._timer_inspecao_busca = 1.0
+	ctrl_m2._processar_busca_no_quarto(0.016)
+	_verificar(ctrl_m2.etapa_atual == ControladorMadrugadaDia2.Etapa.CAPTURA_FIM_DEMO, "Inspeção final no quarto deve disparar CAPTURA_FIM_DEMO.")
+	if ctrl_m2._animador_monstro != null:
+		_verificar(ctrl_m2._animador_monstro.current_animation == &"Jumpscare" and is_equal_approx(ctrl_m2._animador_monstro.speed_scale, 1.0), "Captura deve tocar Jumpscare com speed_scale = 1.0.")
+
+	ctrl_m2._processar_captura_fim_demo(0.9)
+	_verificar(ctrl_m2._overlay_preto != null and ctrl_m2._overlay_preto.visible and ctrl_m2._overlay_preto.color.a >= 0.99, "Após 0.85s de lunge, deve cortar para tela preta opaca.")
+	ctrl_m2._processar_captura_fim_demo(2.1)
+
+	var layer_fim := root.get_node_or_null("TelaFimDemoLayer") as CanvasLayer
+	_verificar(layer_fim != null, "TelaFimDemoLayer deve ser exibida após 2.0s de tela preta.")
+	if layer_fim != null:
+		var lbl_tit := layer_fim.find_child("LabelTituloFimDemo", true, false) as Label
+		var lbl_sub := layer_fim.find_child("LabelSubtituloFimDemo", true, false) as Label
+		var lbl_fra := layer_fim.find_child("LabelFraseFimDemo", true, false) as Label
+		var btn_menu := layer_fim.find_child("BotaoVoltarMenuPrincipal", true, false) as Button
+		_verificar(lbl_tit != null and lbl_tit.text == "DELUSIO", "Título da Tela Final deve ser DELUSIO.")
+		_verificar(lbl_sub != null and lbl_sub.text == "FIM DA DEMONSTRAÇÃO", "Subtítulo da Tela Final deve ser FIM DA DEMONSTRAÇÃO.")
+		_verificar(lbl_fra != null and "Nem toda porta trancada" in lbl_fra.text, "Frase interpretativa ausente na Tela Final.")
+		_verificar(btn_menu != null and btn_menu.text == "Voltar ao Menu Principal", "Botão Voltar ao Menu Principal ausente na Tela Final.")
+		gerente._voltar_ao_menu_principal_fim_demo(layer_fim)
+		_verificar(casa.visible and casa.process_mode == Node.PROCESS_MODE_INHERIT, "Ao sair da tela final de demo, nó da Casa e process_mode devem ser restaurados.")
+		gerente.evento_madrugada_dia2_ativo = false
+		gerente.atualizar_hud()
+		if hud.label_tarefas != null:
+			_verificar(hud.label_tarefas.visible, "LabelTarefas deve voltar a ficar visível fora da Madrugada 2.")
+
+
+func _testar_ps1_e_tarde_laranja(mundo: Node3D, hud: Node) -> void:
+	var estetica := mundo.get_node_or_null("EsteticaPS1") as AplicarEsteticaPS1
+	_verificar(estetica != null, "Nó EsteticaPS1 deve existir em world.tscn.")
+	if estetica != null:
+		_verificar(estetica.camada_shader_ui < hud.layer, "Camada do shader PS1 deve ficar abaixo do HUD para manter textos nítidos.")
+
+	var clima := mundo.get_node_or_null("WorldEnvironment") as ClimaAmbiente
+	_verificar(clima != null and clima.environment != null, "WorldEnvironment/Environment deve existir.")
+	if clima == null or clima.environment == null:
+		return
+
+	clima.mudar_horario(ClimaAmbiente.EstadoDia.TARDE, 0.0)
+	var env := clima.environment
+	var dl := clima.directional_light
+	_verificar(dl != null and dl.light_color == Color("ff9e58"), "DirectionalLight3D deve ter cor âmbar-dourado (#ff9e58) na TARDE.")
+	_verificar(dl != null and is_equal_approx(dl.light_energy, 0.9), "DirectionalLight3D deve ter light_energy = 0.9 na TARDE.")
+	_verificar(dl != null and dl.rotation_degrees.is_equal_approx(Vector3(-16.0, -120.0, 0.0)), "Sol deve estar em (-16, -120, 0) na TARDE.")
+	_verificar(is_equal_approx(env.background_energy_multiplier, 0.75), "background_energy_multiplier deve ser 0.75 na TARDE.")
+	_verificar(env.ambient_light_color == Color("d97b45"), "Luz ambiente deve estar em âmbar (#d97b45) na TARDE.")
+	_verificar(is_equal_approx(env.ambient_light_energy, 0.58), "ambient_light_energy deve ser 0.58 na TARDE.")
+	_verificar(env.fog_enabled and env.fog_light_color == Color("c97346"), "Neblina deve estar em tom quente natural (#c97346) na TARDE.")
+	_verificar(is_equal_approx(env.fog_density, 0.014), "fog_density deve ser 0.014 na TARDE.")
+	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial if env.sky != null else null
+	_verificar(sky_mat != null, "ProceduralSkyMaterial deve estar ativo no Environment.")
+	if sky_mat != null:
+		_verificar(sky_mat.sky_top_color == Color("#5c4a47") and sky_mat.sky_horizon_color == Color("#e08952") and sky_mat.ground_horizon_color == Color("#8f5b42"), "Cores do ProceduralSkyMaterial na TARDE incorretas.")
+
+	clima.mudar_horario(ClimaAmbiente.EstadoDia.DIA, 0.0)
+	if sky_mat != null:
+		_verificar(sky_mat.sky_horizon_color != Color("#e08952"), "Sky do Environment deve restaurar cores neutras/frias ao voltar para DIA.")

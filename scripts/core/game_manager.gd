@@ -191,6 +191,7 @@ var _ultimo_segundo_emitido: int = -1
 var gerenciador_medicamentos: GerenciadorMedicamentos = null
 var intro_dia1: IntroDia1Controller = null
 var controlador_madrugada_dia2: ControladorMadrugadaDia2 = null
+var _tela_fim_demo_layer: CanvasLayer = null
 var documentos_lidos: Array[StringName] = []
 var jornal_silhueta_lido: bool = false
 var estagio_introducao_silhueta: int = 0
@@ -432,6 +433,11 @@ func ativar_sandbox_debug(ativo: bool = true) -> void:
 			debug_ordem_livre_tarefas = true
 			debug_interacao_livre = true
 		_tarefas_liberadas = true
+		if controlador_madrugada_dia2 != null:
+			if evento_madrugada_dia2_ativo and controlador_madrugada_dia2.has_method("cancelar_ou_resetar"):
+				controlador_madrugada_dia2.cancelar_ou_resetar()
+			elif controlador_madrugada_dia2.has_method("restaurar_casa_se_oculta"):
+				controlador_madrugada_dia2.restaurar_casa_se_oculta()
 		if intro_dia1 != null:
 			intro_dia1.encerrar_se_ativa()
 		debug_destrancar_todas_portas()
@@ -620,6 +626,8 @@ func preparar_isolamento_madrugada_dia2() -> void:
 				hud.limpar_pensamentos_madrugada()
 			elif hud.has_method("limpar_fila_pensamentos"):
 				hud.limpar_fila_pensamentos()
+			if hud.has_method("definir_modo_madrugada2_minimalista"):
+				hud.definir_modo_madrugada2_minimalista(true)
 
 
 func _pode_persistir_save_endless() -> bool:
@@ -845,8 +853,14 @@ func iniciar_novo_dia() -> void:
 	evento_madrugada_dia2_ativo = false
 	_encerramento_demo_em_andamento = false
 	_aguardando_boletim_dia2 = false
-	if controlador_madrugada_dia2 != null and controlador_madrugada_dia2.esta_ativo():
-		controlador_madrugada_dia2.cancelar_ou_resetar()
+	if controlador_madrugada_dia2 != null:
+		if controlador_madrugada_dia2.esta_ativo():
+			controlador_madrugada_dia2.cancelar_ou_resetar()
+		elif controlador_madrugada_dia2.has_method("restaurar_casa_se_oculta"):
+			controlador_madrugada_dia2.restaurar_casa_se_oculta()
+	if is_instance_valid(_tela_fim_demo_layer):
+		_tela_fim_demo_layer.queue_free()
+	_tela_fim_demo_layer = null
 	if radio:
 		if "bloquear_desligamento_manual" in radio:
 			radio.bloquear_desligamento_manual = false
@@ -1413,12 +1427,6 @@ func _atualizar_raio_localizador() -> void:
 	if raio == null:
 		return
 	if evento_madrugada_dia2_ativo:
-		if controlador_madrugada_dia2 != null and controlador_madrugada_dia2.etapa_atual == ControladorMadrugadaDia2.Etapa.ACORDOU_QUARTO and get_tree() != null:
-			var ponto_mad := get_tree().get_first_node_in_group("ponto_armadilha_urso") as Node3D
-			if ponto_mad != null:
-				if not (raio.esta_ativo() and raio.obter_alvo_atual() == ponto_mad):
-					raio.ativar_em_alvo(ponto_mad)
-				return
 		raio.desativar()
 		return
 	if jogo_encerrado or em_pesadelo or evento_madrugada_ativo or not _tarefas_liberadas or tarefas_concluidas >= tarefas_totais:
@@ -1551,16 +1559,11 @@ func concluir_tarefa(id_tarefa: String = "") -> void:
 func atualizar_hud() -> void:
 	var msg: String
 	if evento_madrugada_dia2_ativo:
-		if controlador_madrugada_dia2 != null:
-			match controlador_madrugada_dia2.etapa_atual:
-				ControladorMadrugadaDia2.Etapa.ENCONTRO_QUINTAL:
-					msg = "Não tire os olhos dele."
-				ControladorMadrugadaDia2.Etapa.INVERSAO_SALA, ControladorMadrugadaDia2.Etapa.CAPTURA_FINAL, ControladorMadrugadaDia2.Etapa.ENCERRANDO:
-					msg = "Tem algo aqui dentro."
-				_:
-					msg = "Abra a porta e verifique a armadilha no quintal."
-		else:
-			msg = "Abra a porta e verifique a armadilha no quintal."
+		msg = ""
+		if get_tree() != null:
+			var hud_m2 := get_tree().get_first_node_in_group("hud_principal")
+			if hud_m2 != null and hud_m2.has_method("definir_modo_madrugada2_minimalista"):
+				hud_m2.definir_modo_madrugada2_minimalista(true)
 	elif evento_madrugada_ativo:
 		var estado_madrugada := _obter_estado_portas_dormir()
 		if estado_madrugada["entrada_aberta"]:
@@ -1647,6 +1650,10 @@ func atualizar_hud() -> void:
 
 	if label_tarefas:
 		label_tarefas.text = msg
+	if not evento_madrugada_dia2_ativo and get_tree() != null:
+		var hud_padrao := get_tree().get_first_node_in_group("hud_principal")
+		if hud_padrao != null and hud_padrao.has_method("definir_modo_madrugada2_minimalista"):
+			hud_padrao.definir_modo_madrugada2_minimalista(false)
 
 	tarefas_atualizadas.emit(tarefas_concluidas, tarefas_totais, msg)
 
@@ -2222,11 +2229,16 @@ func executar_encerramento_demo_madrugada_dia2() -> void:
 	if tree == null or tree.root == null:
 		return
 
-	# Camada preta opaca permanente no topo da raiz para evitar qualquer flash durante a limpeza
+	if is_instance_valid(_tela_fim_demo_layer):
+		_tela_fim_demo_layer.queue_free()
+	_tela_fim_demo_layer = null
+
+	# Camada preta opaca permanente com a Tela Final de Demo limpa e botão de retorno ao menu
 	var layer := CanvasLayer.new()
 	layer.name = "TelaFimDemoLayer"
 	layer.layer = 130
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_tela_fim_demo_layer = layer
 
 	var fundo_preto := ColorRect.new()
 	fundo_preto.name = "FundoPretoFimDemo"
@@ -2238,20 +2250,20 @@ func executar_encerramento_demo_madrugada_dia2() -> void:
 	var centro := CenterContainer.new()
 	centro.name = "CentroFimDemo"
 	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	centro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	centro.mouse_filter = Control.MOUSE_FILTER_PASS
 	layer.add_child(centro)
 
 	var painel := PanelContainer.new()
 	painel.name = "PainelFimDemo"
-	painel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	painel.mouse_filter = Control.MOUSE_FILTER_PASS
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.02, 0.024, 0.88)
-	sb.border_color = Color(0.24, 0.23, 0.22, 0.65)
+	sb.bg_color = Color(0.018, 0.018, 0.022, 0.94)
+	sb.border_color = Color(0.28, 0.25, 0.22, 0.72)
 	sb.set_border_width_all(1)
-	sb.content_margin_left = 44.0
-	sb.content_margin_right = 44.0
-	sb.content_margin_top = 32.0
-	sb.content_margin_bottom = 32.0
+	sb.content_margin_left = 56.0
+	sb.content_margin_right = 56.0
+	sb.content_margin_top = 42.0
+	sb.content_margin_bottom = 42.0
 	painel.add_theme_stylebox_override("panel", sb)
 	painel.modulate.a = 0.0
 	centro.add_child(painel)
@@ -2259,24 +2271,52 @@ func executar_encerramento_demo_madrugada_dia2() -> void:
 	var vbox := VBoxContainer.new()
 	vbox.name = "ConteudoFimDemo"
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 16)
 	painel.add_child(vbox)
 
 	var lbl_titulo := Label.new()
 	lbl_titulo.name = "LabelTituloFimDemo"
-	lbl_titulo.text = "FIM DA DEMO — CONTINUA NO DIA 3..."
+	lbl_titulo.text = "DELUSIO"
 	lbl_titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_titulo.add_theme_font_size_override("font_size", 28)
+	lbl_titulo.add_theme_font_size_override("font_size", 42)
 	lbl_titulo.add_theme_color_override("font_color", TemaSurvivalHorror.COR_TEXTO_ATIVO)
 	vbox.add_child(lbl_titulo)
 
 	var lbl_sub := Label.new()
 	lbl_sub.name = "LabelSubtituloFimDemo"
-	lbl_sub.text = "Obrigado por jogar Delusio."
+	lbl_sub.text = "FIM DA DEMONSTRAÇÃO"
 	lbl_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_sub.add_theme_font_size_override("font_size", 16)
 	lbl_sub.add_theme_color_override("font_color", TemaSurvivalHorror.COR_TEXTO_APAGADO)
 	vbox.add_child(lbl_sub)
+
+	var sep := HSeparator.new()
+	sep.modulate = Color(1.0, 1.0, 1.0, 0.25)
+	vbox.add_child(sep)
+
+	var lbl_frase := Label.new()
+	lbl_frase.name = "LabelFraseFimDemo"
+	lbl_frase.text = "“Nem toda porta trancada mantém o escuro do lado de fora.”"
+	lbl_frase.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_frase.add_theme_font_size_override("font_size", 18)
+	lbl_frase.add_theme_color_override("font_color", Color(0.84, 0.80, 0.72, 0.95))
+	vbox.add_child(lbl_frase)
+
+	var espaco := Control.new()
+	espaco.custom_minimum_size = Vector2(0.0, 10.0)
+	vbox.add_child(espaco)
+
+	var btn_menu := Button.new()
+	btn_menu.name = "BotaoVoltarMenuPrincipal"
+	btn_menu.text = "Voltar ao Menu Principal"
+	btn_menu.custom_minimum_size = Vector2(260.0, 44.0)
+	btn_menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn_menu.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_menu.add_theme_font_size_override("font_size", 16)
+	btn_menu.pressed.connect(func() -> void:
+		_voltar_ao_menu_principal_fim_demo(layer)
+	)
+	vbox.add_child(btn_menu)
 
 	tree.root.add_child(layer)
 
@@ -2295,7 +2335,9 @@ func executar_encerramento_demo_madrugada_dia2() -> void:
 		if p.has_method("forcar_apagar_lanterna"):
 			p.forcar_apagar_lanterna(true, false)
 
-	var hud_node := tree.get_first_node_in_group("hud")
+	var hud_node := tree.get_first_node_in_group("hud_principal")
+	if hud_node == null:
+		hud_node = tree.get_first_node_in_group("hud")
 	if hud_node == null and tree.current_scene != null:
 		hud_node = tree.current_scene.get_node_or_null("Hud")
 	if hud_node != null and hud_node.has_method("limpar_efeitos_para_fim_demo"):
@@ -2303,43 +2345,48 @@ func executar_encerramento_demo_madrugada_dia2() -> void:
 
 	_parar_todos_loops_sonoros_encerramento(tree)
 
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	btn_menu.grab_focus()
+
 	if DisplayServer.get_name() == "headless":
 		painel.modulate.a = 1.0
-		await tree.create_timer(0.15, true, false, true).timeout
 	else:
 		var tw_in := layer.create_tween()
 		tw_in.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		tw_in.tween_property(painel, "modulate:a", 1.0, 1.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		await tw_in.finished
-		if not is_instance_valid(self) or get_tree() == null:
-			if is_instance_valid(layer):
-				layer.queue_free()
-			return
-		await tree.create_timer(4.5, true, false, true).timeout
+		tw_in.tween_property(painel, "modulate:a", 1.0, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
-	if not is_instance_valid(self) or get_tree() == null:
-		if is_instance_valid(layer):
-			layer.queue_free()
+
+func _voltar_ao_menu_principal_fim_demo(layer: CanvasLayer = null) -> void:
+	var tree := get_tree()
+	_restaurar_casa_global()
+	if is_instance_valid(layer):
+		layer.queue_free()
+	elif is_instance_valid(_tela_fim_demo_layer):
+		_tela_fim_demo_layer.queue_free()
+	_tela_fim_demo_layer = null
+	_encerramento_demo_em_andamento = false
+	jogo_encerrado = false
+	if tree == null:
 		return
-
 	Engine.time_scale = 1.0
 	tree.paused = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	GameManager.definir_modo_jogo(ModoJogo.HISTORIA)
-
-	if DisplayServer.get_name() == "headless":
-		if is_instance_valid(layer):
-			layer.queue_free()
-	else:
-		var tw_out := layer.create_tween()
-		tw_out.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		tw_out.tween_interval(0.05)
-		tw_out.tween_property(layer.get_node("FundoPretoFimDemo"), "color:a", 0.0, 0.35)
-		tw_out.parallel().tween_property(painel, "modulate:a", 0.0, 0.25)
-		tw_out.tween_callback(layer.queue_free)
-
-	if ResourceLoader.exists(CENA_MENU_PRINCIPAL_PATH):
+	if DisplayServer.get_name() != "headless" and ResourceLoader.exists(CENA_MENU_PRINCIPAL_PATH):
 		tree.change_scene_to_file(CENA_MENU_PRINCIPAL_PATH)
+
+
+func _restaurar_casa_global() -> void:
+	if controlador_madrugada_dia2 != null and is_instance_valid(controlador_madrugada_dia2) and controlador_madrugada_dia2.has_method("restaurar_casa_se_oculta"):
+		controlador_madrugada_dia2.restaurar_casa_se_oculta()
+	if get_tree() != null:
+		for casa in get_tree().get_nodes_in_group("casa_controlador"):
+			if casa != null and is_instance_valid(casa):
+				if casa.has_method("definir_desaparecida_madrugada"):
+					casa.definir_desaparecida_madrugada(false)
+				else:
+					casa.process_mode = Node.PROCESS_MODE_INHERIT
+					casa.visible = true
 
 
 func _executar_transicao_fim_dia(dia_concluido: int, entrar_pesadelo: bool, texto_custom: String = "") -> void:
@@ -2729,8 +2776,14 @@ func debug_testar_pesadelo() -> void:
 func debug_disparar_pesadelo_1() -> void:
 	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
 		return
-	if controlador_madrugada_dia2 != null and controlador_madrugada_dia2.esta_ativo():
-		controlador_madrugada_dia2.cancelar_ou_resetar()
+	if controlador_madrugada_dia2 != null:
+		if controlador_madrugada_dia2.esta_ativo():
+			controlador_madrugada_dia2.cancelar_ou_resetar()
+		elif controlador_madrugada_dia2.has_method("restaurar_casa_se_oculta"):
+			controlador_madrugada_dia2.restaurar_casa_se_oculta()
+	if is_instance_valid(_tela_fim_demo_layer):
+		_tela_fim_demo_layer.queue_free()
+	_tela_fim_demo_layer = null
 	evento_madrugada_dia2_ativo = false
 	evento_madrugada_ativo = false
 	_desativar_gatilhos_madrugada()
@@ -2752,8 +2805,14 @@ func debug_disparar_pesadelo_1() -> void:
 func debug_disparar_madrugada_1() -> void:
 	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
 		return
-	if controlador_madrugada_dia2 != null and controlador_madrugada_dia2.esta_ativo():
-		controlador_madrugada_dia2.cancelar_ou_resetar()
+	if controlador_madrugada_dia2 != null:
+		if controlador_madrugada_dia2.esta_ativo():
+			controlador_madrugada_dia2.cancelar_ou_resetar()
+		elif controlador_madrugada_dia2.has_method("restaurar_casa_se_oculta"):
+			controlador_madrugada_dia2.restaurar_casa_se_oculta()
+	if is_instance_valid(_tela_fim_demo_layer):
+		_tela_fim_demo_layer.queue_free()
+	_tela_fim_demo_layer = null
 	evento_madrugada_dia2_ativo = false
 	_fechar_interfaces_modais()
 	if intro_dia1 != null:
@@ -2771,12 +2830,18 @@ func debug_disparar_madrugada_1() -> void:
 
 
 func debug_disparar_madrugada_2() -> void:
-	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
+	if not (esta_em_modo_debug() or OS.is_debug_build() or OS.has_feature("editor")) or em_pesadelo:
 		return
+	_encerramento_demo_em_andamento = false
+	jogo_encerrado = false
+	if is_instance_valid(_tela_fim_demo_layer):
+		_tela_fim_demo_layer.queue_free()
+	_tela_fim_demo_layer = null
 	if controlador_madrugada_dia2 == null:
 		return
 	if controlador_madrugada_dia2.esta_ativo():
 		controlador_madrugada_dia2.cancelar_ou_resetar()
+	_restaurar_casa_global()
 	evento_madrugada_ativo = false
 	_desativar_gatilhos_madrugada()
 	_fechar_interfaces_modais()
@@ -2808,8 +2873,14 @@ func debug_disparar_madrugada_2() -> void:
 func debug_ir_para_dia_3() -> void:
 	if not esta_em_modo_debug() or jogo_encerrado or em_pesadelo:
 		return
-	if controlador_madrugada_dia2 != null and controlador_madrugada_dia2.esta_ativo():
-		controlador_madrugada_dia2.cancelar_ou_resetar()
+	if controlador_madrugada_dia2 != null:
+		if controlador_madrugada_dia2.esta_ativo():
+			controlador_madrugada_dia2.cancelar_ou_resetar()
+		elif controlador_madrugada_dia2.has_method("restaurar_casa_se_oculta"):
+			controlador_madrugada_dia2.restaurar_casa_se_oculta()
+	if is_instance_valid(_tela_fim_demo_layer):
+		_tela_fim_demo_layer.queue_free()
+	_tela_fim_demo_layer = null
 	evento_madrugada_dia2_ativo = false
 	evento_madrugada_ativo = false
 	_desativar_gatilhos_madrugada()
