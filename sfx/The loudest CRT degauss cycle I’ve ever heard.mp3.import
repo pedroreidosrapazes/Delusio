@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dxm5ubufjvixg"
+path="res://.godot/imported/The loudest CRT degauss cycle I’ve ever heard.mp3-aaa398523cfeb35527c6c62b7308765f.mp3str"
+
+[deps]
+
+source_file="res://sfx/The loudest CRT degauss cycle I’ve ever heard.mp3"
+dest_files=["res://.godot/imported/The loudest CRT degauss cycle I’ve ever heard.mp3-aaa398523cfeb35527c6c62b7308765f.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

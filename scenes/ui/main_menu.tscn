@@ -2,30 +2,45 @@
 
 [ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_menu"]
 [ext_resource type="AudioStream" path="res://assets/audio/musicas/musica_tema/Delusio Tema Menu v1 Export 1.wav" id="2_musica_menu"]
-[ext_resource type="PackedScene" uid="uid://cq0vevrdh55bm" path="res://assets/environment/casa/Casa _final-col.glb" id="3_casa_menu"]
-[ext_resource type="Shader" path="res://shaders/post_process/vinheta_analogica_ui.gdshader" id="4_shader_vinheta"]
+[ext_resource type="PackedScene" uid="uid://b4c527mv2yesb" path="res://assets/CAVEIRA DELUSIO ASSET.glb" id="3_caveira"]
+[ext_resource type="Shader" path="res://shaders/post_process/menu_fnaf_post.gdshader" id="4_shader_menu"]
+[ext_resource type="FontFile" path="res://assets/fonts/Delusio-Bold.ttf" id="5_font_bold"]
+[ext_resource type="FontFile" path="res://assets/fonts/Delusio-Regular.ttf" id="6_font_reg"]
+[ext_resource type="Texture2D" path="res://assets/ui/delusio_logo_original.png" id="7_logo_original"]
+[ext_resource type="Texture2D" path="res://assets/ui/seta_menu_carmesim.png" id="8_seta_carmesim"]
 
 [sub_resource type="Environment" id="Environment_titulo3d"]
 background_mode = 1
-background_color = Color(0.027451, 0.027451, 0.0313726, 1)
+background_color = Color(0.0196078, 0.0196078, 0.027451, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.08, 0.09, 0.11, 1)
-ambient_light_energy = 0.06
+ambient_light_color = Color(0.06, 0.065, 0.08, 1)
+ambient_light_energy = 0.03
 reflected_light_source = 1
 tonemap_mode = 3
 tonemap_exposure = 1.0
 fog_enabled = true
-fog_light_color = Color(0.035, 0.038, 0.045, 1)
-fog_density = 0.09
+fog_light_color = Color(0.0196078, 0.0196078, 0.027451, 1)
+fog_density = 0.1
 fog_sky_affect = 1.0
 adjustment_enabled = true
-adjustment_contrast = 1.2
-adjustment_saturation = 0.78
-adjustment_brightness = 0.98
+adjustment_contrast = 1.18
+adjustment_saturation = 0.94
+adjustment_brightness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_olho_orbita"]
+shading_mode = 0
+albedo_color = Color(1, 0.91, 0.74, 1)
+
+[sub_resource type="SphereMesh" id="SphereMesh_olho_orbita"]
+material = SubResource("StandardMaterial3D_olho_orbita")
+radius = 0.032
+height = 0.064
+radial_segments = 10
+rings = 6
 
 [sub_resource type="Gradient" id="Gradient_scrim"]
-offsets = PackedFloat32Array(0, 0.42, 0.78)
-colors = PackedColorArray(0.027451, 0.027451, 0.0313726, 0.92, 0.027451, 0.027451, 0.0313726, 0.48, 0.027451, 0.027451, 0.0313726, 0)
+offsets = PackedFloat32Array(0, 0.44, 0.78)
+colors = PackedColorArray(0.0196078, 0.0196078, 0.027451, 0.94, 0.0196078, 0.0196078, 0.027451, 0.52, 0.0196078, 0.0196078, 0.027451, 0)
 
 [sub_resource type="GradientTexture2D" id="GradientTexture2D_scrim"]
 gradient = SubResource("Gradient_scrim")
@@ -33,13 +48,33 @@ width = 256
 height = 4
 fill_to = Vector2(1, 0)
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_analogico"]
-shader = ExtResource("4_shader_vinheta")
-shader_parameter/intensidade_vinheta = 1.22
+[sub_resource type="Gradient" id="Gradient_filete"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(0.658824, 0.0784314, 0.0784314, 0.9, 0.431373, 0.0392157, 0.0470588, 0.3, 0, 0, 0, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_filete"]
+gradient = SubResource("Gradient_filete")
+width = 256
+height = 2
+fill_to = Vector2(1, 0)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_menu_fnaf"]
+shader = ExtResource("4_shader_menu")
+shader_parameter/modo_filtro = 0
+shader_parameter/intensidade_dither = 0.28
+shader_parameter/niveis_cor = 36.0
+shader_parameter/intensidade_scanlines = 0.12
+shader_parameter/curvatura_crt = 0.032
+shader_parameter/aberracao_cromatica = 0.0022
+shader_parameter/barra_estatica_velocidade = 0.22
+shader_parameter/barra_estatica_forca = 0.055
+shader_parameter/cintilacao_tubo = 0.015
+shader_parameter/intensidade_grao = 0.03
+shader_parameter/intensidade_vinheta = 1.18
 shader_parameter/suavidade_vinheta = 0.56
-shader_parameter/intensidade_grao = 0.042
-shader_parameter/aberracao_cromatica = 0.0018
-shader_parameter/linhas_vhs = 0.022
+shader_parameter/pico_glitch = 0.0
+shader_parameter/pico_estatica = 0.0
+shader_parameter/colapso_crt = 0.0
 
 [node name="MainMenu" type="Control"]
 layout_mode = 3
@@ -63,7 +98,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.027451, 0.027451, 0.0313726, 1)
+color = Color(0.0196078, 0.0196078, 0.027451, 1)
 
 [node name="Cenario3DContainer" type="SubViewportContainer" parent="."]
 layout_mode = 1
@@ -87,30 +122,58 @@ render_target_update_mode = 4
 [node name="WorldEnvironment" type="WorldEnvironment" parent="Cenario3DContainer/SubViewport/CenaTitulo3D"]
 environment = SubResource("Environment_titulo3d")
 
-[node name="Casa" parent="Cenario3DContainer/SubViewport/CenaTitulo3D" instance=ExtResource("3_casa_menu")]
-transform = Transform3D(1.82, 0, 0, 0, 1.82, 0, 0, 0, 1.82, 0, 0, 0)
+[node name="PivotCaveira" type="Node3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D"]
+transform = Transform3D(0.971338, -0.00949823, -0.237513, 0, 0.9992, -0.0399893, 0.237703, 0.0388432, 0.970561, 1.48, -0.06, 0)
+
+[node name="CaveiraDelusio" parent="Cenario3DContainer/SubViewport/CenaTitulo3D/PivotCaveira" instance=ExtResource("3_caveira")]
+transform = Transform3D(0.78, 0, 0, 0, 0.78, 0, 0, 0, 0.78, 0, 0, 0)
+
+[node name="OlhosOrbitas" type="Node3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D/PivotCaveira"]
+visible = false
+
+[node name="OlhoEsquerdo" type="MeshInstance3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D/PivotCaveira/OlhosOrbitas"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.46, 0.16, 0.12)
+cast_shadow = 0
+mesh = SubResource("SphereMesh_olho_orbita")
+
+[node name="OlhoDireito" type="MeshInstance3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D/PivotCaveira/OlhosOrbitas"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.46, 0.16, 0.12)
+cast_shadow = 0
+mesh = SubResource("SphereMesh_olho_orbita")
+
+[node name="LuzOrbitas" type="OmniLight3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D/PivotCaveira/OlhosOrbitas"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 0.28)
+light_color = Color(1, 0.88, 0.68, 1)
+light_energy = 0.0
+omni_range = 1.1
 
 [node name="CameraTitulo" type="Camera3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D"]
-transform = Transform3D(0.447214, -0.221455, 0.866578, 0, 0.968864, 0.247594, -0.894427, -0.110727, 0.433289, -1.55, 1.32, -0.7)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 6.15)
 current = true
-fov = 46.0
+fov = 38.0
 near = 0.05
 
 [node name="LuzLampada" type="OmniLight3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.85, 1.88, -1.75)
-light_color = Color(0.92, 0.56, 0.25, 1)
-light_energy = 2.4
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.35, 1.55, 2.75)
+light_color = Color(0.95, 0.58, 0.24, 1)
+light_energy = 2.8
 shadow_enabled = true
 shadow_bias = 0.04
-omni_range = 6.5
-omni_attenuation = 1.85
+omni_range = 8.5
+omni_attenuation = 1.6
 
-[node name="LuzPreenchimento" type="OmniLight3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.85, 1.65, -0.25)
-light_color = Color(0.22, 0.29, 0.38, 1)
-light_energy = 0.45
+[node name="LuzRecorte" type="OmniLight3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.15, 2.25, -1.65)
+light_color = Color(0.82, 0.08, 0.09, 1)
+light_energy = 2.1
 omni_range = 8.0
-omni_attenuation = 1.5
+omni_attenuation = 1.4
+
+[node name="LuzGlitchCarmesim" type="OmniLight3D" parent="Cenario3DContainer/SubViewport/CenaTitulo3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.48, -1.65, 2.15)
+light_color = Color(0.96, 0.06, 0.06, 1)
+light_energy = 0.0
+omni_range = 7.0
 
 [node name="GradienteLeitura" type="TextureRect" parent="."]
 layout_mode = 1
@@ -130,112 +193,156 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 72
+theme_override_constants/margin_left = 88
 theme_override_constants/margin_top = 56
 theme_override_constants/margin_right = 72
 theme_override_constants/margin_bottom = 56
 
 [node name="ColunaEsquerda" type="VBoxContainer" parent="MenuPrincipal"]
-custom_minimum_size = Vector2(390, 0)
+custom_minimum_size = Vector2(460, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 theme_override_constants/separation = 8
 alignment = 1
 
-[node name="CabecalhoSistema" type="Label" parent="MenuPrincipal/ColunaEsquerda"]
+[node name="BlocoTitulo" type="Control" parent="MenuPrincipal/ColunaEsquerda"]
+custom_minimum_size = Vector2(420, 160)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.290196, 0.419608, 0.32549, 1)
-theme_override_font_sizes/font_size = 13
-text = "ARQUIVO  //  FAZENDA ISOLADA"
+size_flags_horizontal = 0
+mouse_filter = 2
 
-[node name="Titulo" type="Label" parent="MenuPrincipal/ColunaEsquerda"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.784314, 0.776471, 0.756863, 1)
-theme_override_colors/font_shadow_color = Color(0.027451, 0.027451, 0.0313726, 0.95)
-theme_override_constants/shadow_offset_x = 2
-theme_override_constants/shadow_offset_y = 3
-theme_override_font_sizes/font_size = 68
-text = "DELUSIO"
+[node name="TituloEco" type="TextureRect" parent="MenuPrincipal/ColunaEsquerda/BlocoTitulo"]
+modulate = Color(0.78, 0.08, 0.08, 0.14)
+layout_mode = 0
+offset_left = 3.0
+offset_top = 3.0
+offset_right = 423.0
+offset_bottom = 163.0
+mouse_filter = 2
+texture = ExtResource("7_logo_original")
+expand_mode = 1
+stretch_mode = 5
 
-[node name="Subtitulo" type="Label" parent="MenuPrincipal/ColunaEsquerda"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.478431, 0.470588, 0.45098, 1)
-theme_override_font_sizes/font_size = 13
-text = "A   S O M B R A   D A   M E N T E"
+[node name="Titulo" type="TextureRect" parent="MenuPrincipal/ColunaEsquerda/BlocoTitulo"]
+layout_mode = 0
+offset_right = 420.0
+offset_bottom = 160.0
+mouse_filter = 2
+texture = ExtResource("7_logo_original")
+expand_mode = 1
+stretch_mode = 5
 
-[node name="LinhaTitulo" type="HSeparator" parent="MenuPrincipal/ColunaEsquerda"]
+[node name="FileteCarmesim" type="TextureRect" parent="MenuPrincipal/ColunaEsquerda"]
+custom_minimum_size = Vector2(360, 2)
 layout_mode = 2
+size_flags_horizontal = 0
+mouse_filter = 2
+texture = SubResource("GradientTexture2D_filete")
+expand_mode = 1
 
 [node name="Espacador" type="Control" parent="MenuPrincipal/ColunaEsquerda"]
 custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
+mouse_filter = 2
 
 [node name="BotoesContainer" type="VBoxContainer" parent="MenuPrincipal/ColunaEsquerda"]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_constants/separation = 8
+theme_override_constants/separation = 10
 
 [node name="BotaoModoHistoria" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
-custom_minimum_size = Vector2(360, 44)
+custom_minimum_size = Vector2(360, 48)
 layout_mode = 2
 focus_neighbor_top = NodePath("../BotaoSair")
 focus_neighbor_bottom = NodePath("../BotaoModoEndless")
-theme_override_font_sizes/font_size = 20
+theme_override_fonts/font = ExtResource("5_font_bold")
+theme_override_font_sizes/font_size = 26
 text = "MODO HISTÓRIA"
 alignment = 0
 
 [node name="BotaoModoEndless" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
-custom_minimum_size = Vector2(360, 44)
+custom_minimum_size = Vector2(360, 42)
 layout_mode = 2
 focus_neighbor_top = NodePath("../BotaoModoHistoria")
 focus_neighbor_bottom = NodePath("../BotaoConfiguracoes")
+theme_override_fonts/font = ExtResource("5_font_bold")
 theme_override_font_sizes/font_size = 20
 text = "DEBUG MODE"
 alignment = 0
 
 [node name="BotaoConfiguracoes" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
-custom_minimum_size = Vector2(360, 44)
+custom_minimum_size = Vector2(360, 42)
 layout_mode = 2
 focus_neighbor_top = NodePath("../BotaoModoEndless")
 focus_neighbor_bottom = NodePath("../BotaoSair")
+theme_override_fonts/font = ExtResource("5_font_bold")
 theme_override_font_sizes/font_size = 20
 text = "CONFIGURAÇÕES"
 alignment = 0
 
+[node name="EspacadorSair" type="Control" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+mouse_filter = 2
+
 [node name="BotaoSair" type="Button" parent="MenuPrincipal/ColunaEsquerda/BotoesContainer"]
-custom_minimum_size = Vector2(360, 44)
+custom_minimum_size = Vector2(360, 40)
 layout_mode = 2
 focus_neighbor_top = NodePath("../BotaoConfiguracoes")
 focus_neighbor_bottom = NodePath("../BotaoModoHistoria")
-theme_override_font_sizes/font_size = 20
+theme_override_fonts/font = ExtResource("5_font_bold")
+theme_override_font_sizes/font_size = 19
 text = "SAIR"
 alignment = 0
 
 [node name="LabelDescricaoModo" type="Label" parent="MenuPrincipal/ColunaEsquerda"]
-custom_minimum_size = Vector2(360, 40)
+visible = false
+custom_minimum_size = Vector2(370, 42)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.61, 0.58, 0.92)
+theme_override_fonts/font = ExtResource("6_font_reg")
 theme_override_font_sizes/font_size = 13
-text = "Modo História: viva a narrativa completa na fazenda, dia após dia, sem atalhos."
+text = "Debug Mode: ande livremente pelo mapa, mude o horário e interaja com as mecânicas."
 autowrap_mode = 2
 
 [node name="LabelRecordeEndless" type="Label" parent="MenuPrincipal/ColunaEsquerda"]
 visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(0.721569, 0.52549, 0.231373, 0.92)
+theme_override_fonts/font = ExtResource("6_font_reg")
 theme_override_font_sizes/font_size = 12
 text = "DEBUG MODE"
 
-[node name="EspacadorRodape" type="Control" parent="MenuPrincipal/ColunaEsquerda"]
-custom_minimum_size = Vector2(0, 40)
-layout_mode = 2
+[node name="CamadaPonteiroMenu" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
-[node name="VersaoLabel" type="Label" parent="MenuPrincipal/ColunaEsquerda"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.721569, 0.52549, 0.231373, 0.85)
-theme_override_font_sizes/font_size = 12
-text = "DELUSIO   |   FITA 01   |   REC ●"
+[node name="PonteiroSeta" type="TextureRect" parent="CamadaPonteiroMenu"]
+layout_mode = 0
+offset_left = 56.0
+offset_top = 310.0
+offset_right = 78.0
+offset_bottom = 332.0
+mouse_filter = 2
+texture = ExtResource("8_seta_carmesim")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="SublinhadoBotao" type="TextureRect" parent="CamadaPonteiroMenu"]
+layout_mode = 0
+offset_left = 88.0
+offset_top = 340.0
+offset_right = 318.0
+offset_bottom = 342.0
+mouse_filter = 2
+texture = SubResource("GradientTexture2D_filete")
+expand_mode = 1
 
 [node name="MenuConfiguracoes" type="MarginContainer" parent="."]
 visible = false
@@ -251,9 +358,9 @@ theme_override_constants/margin_right = 72
 theme_override_constants/margin_bottom = 48
 
 [node name="PainelFundo" type="PanelContainer" parent="MenuConfiguracoes"]
-custom_minimum_size = Vector2(540, 0)
+custom_minimum_size = Vector2(490, 0)
 layout_mode = 2
-size_flags_horizontal = 4
+size_flags_horizontal = 0
 size_flags_vertical = 4
 
 [node name="VBoxContainer" type="VBoxContainer" parent="MenuConfiguracoes/PainelFundo"]
@@ -267,6 +374,7 @@ layout_mode = 2
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.784314, 0.776471, 0.756863, 1)
+theme_override_fonts/font = ExtResource("5_font_bold")
 theme_override_font_sizes/font_size = 28
 text = "CONFIGURAÇÕES"
 
@@ -274,6 +382,7 @@ text = "CONFIGURAÇÕES"
 layout_mode = 2
 size_flags_vertical = 8
 theme_override_colors/font_color = Color(0.290196, 0.419608, 0.32549, 1)
+theme_override_fonts/font = ExtResource("6_font_reg")
 theme_override_font_sizes/font_size = 13
 text = "[ OPÇÕES ]"
 
@@ -291,6 +400,7 @@ theme_override_constants/separation = 8
 [node name="AudioLabel" type="Label" parent="MenuConfiguracoes/PainelFundo/VBoxContainer/PainelConfig/SecaoAudio"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.784314, 0.776471, 0.756863, 1)
+theme_override_fonts/font = ExtResource("6_font_reg")
 theme_override_font_sizes/font_size = 15
 text = "VOLUME GERAL: 100%"
 
@@ -310,15 +420,18 @@ theme_override_constants/separation = 6
 [node name="SecaoTelaLabel" type="Label" parent="MenuConfiguracoes/PainelFundo/VBoxContainer/PainelConfig/SecaoTela"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.721569, 0.52549, 0.231373, 1)
+theme_override_fonts/font = ExtResource("6_font_reg")
 theme_override_font_sizes/font_size = 12
 text = "EXIBIÇÃO E VÍDEO"
 
 [node name="TelaCheiaCheckBox" type="CheckBox" parent="MenuConfiguracoes/PainelFundo/VBoxContainer/PainelConfig/SecaoTela"]
 layout_mode = 2
+theme_override_fonts/font = ExtResource("6_font_reg")
 text = "TELA CHEIA"
 
 [node name="VSyncCheckBox" type="CheckBox" parent="MenuConfiguracoes/PainelFundo/VBoxContainer/PainelConfig/SecaoTela"]
 layout_mode = 2
+theme_override_fonts/font = ExtResource("6_font_reg")
 text = "SINCRONIZAÇÃO VERTICAL (V-SYNC)"
 
 [node name="HSeparator2" type="HSeparator" parent="MenuConfiguracoes/PainelFundo/VBoxContainer/PainelConfig"]
@@ -331,6 +444,7 @@ theme_override_constants/separation = 8
 [node name="BrilhoLabel" type="Label" parent="MenuConfiguracoes/PainelFundo/VBoxContainer/PainelConfig/SecaoBrilho"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.784314, 0.776471, 0.756863, 1)
+theme_override_fonts/font = ExtResource("6_font_reg")
 theme_override_font_sizes/font_size = 15
 text = "CALIBRAGEM DE GAMA / BRILHO: 1.00"
 
@@ -343,9 +457,10 @@ value = 1.0
 
 [node name="CalibragemDica" type="Label" parent="MenuConfiguracoes/PainelFundo/VBoxContainer/PainelConfig/SecaoBrilho"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.478431, 0.470588, 0.45098, 1)
+theme_override_colors/font_color = Color(0.52, 0.5, 0.48, 1)
+theme_override_fonts/font = ExtResource("6_font_reg")
 theme_override_font_sizes/font_size = 12
-text = "Ajuste até que os cantos da sala permaneçam densos sem ocultar a silhueta do rádio."
+text = "Ajuste até enxergar as facetas vermelhas da caveira sem perder o breu profundo das sombras."
 autowrap_mode = 2
 
 [node name="HSeparatorRodape" type="HSeparator" parent="MenuConfiguracoes/PainelFundo/VBoxContainer"]
@@ -355,9 +470,28 @@ layout_mode = 2
 custom_minimum_size = Vector2(220, 40)
 layout_mode = 2
 size_flags_horizontal = 0
+theme_override_fonts/font = ExtResource("5_font_bold")
 theme_override_font_sizes/font_size = 17
 text = "VOLTAR"
 alignment = 0
+
+[node name="IndicadorFiltro" type="Label" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -310.0
+offset_top = 24.0
+offset_right = -28.0
+offset_bottom = 52.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.78, 0.56, 0.24, 0.92)
+theme_override_fonts/font = ExtResource("6_font_reg")
+theme_override_font_sizes/font_size = 13
+text = "[FILTRO: DITHERING LEVE]  (F8)"
+horizontal_alignment = 2
 
 [node name="BrilhoOverlay" type="ColorRect" parent="."]
 layout_mode = 1
@@ -369,8 +503,18 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0, 0, 0, 0)
 
+[node name="CortePretoOverlay" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 0)
+
 [node name="EfeitoAnalogicoOverlay" type="ColorRect" parent="."]
-material = SubResource("ShaderMaterial_analogico")
+material = SubResource("ShaderMaterial_menu_fnaf")
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0

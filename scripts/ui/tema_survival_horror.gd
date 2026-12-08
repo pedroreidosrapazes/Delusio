@@ -395,7 +395,12 @@ static func _vincular_animacao_deslocamento(controle: BaseButton) -> void:
 	)
 	controle.pressed.connect(func() -> void:
 		if is_instance_valid(controle) and controle.is_inside_tree():
-			BancoAudioDelusio.tocar_2d(controle, &"ui_click", -10.0, 0.03)
+			var sfx_id: StringName = &"ui_click"
+			if controle is CheckBox:
+				var candidato: StringName = &"ui_toggle_on" if (controle as CheckBox).button_pressed else &"ui_toggle_off"
+				if ResourceLoader.exists("%s%s.wav" % [BancoAudioDelusio.PASTA_SFX, String(candidato)]):
+					sfx_id = candidato
+			BancoAudioDelusio.tocar_2d(controle, sfx_id, -10.0, 0.03)
 	)
 
 
